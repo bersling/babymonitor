@@ -1,0 +1,40 @@
+name: BabyMonitor
+options:
+  bundleIdPrefix: com.bersling
+  deploymentTarget:
+    iOS: "15.0"
+settings:
+  base:
+    DEVELOPMENT_TEAM: MTV8K47N4D
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+targets:
+  BabyMonitor:
+    type: application
+    platform: iOS
+    sources: [BabyMonitor]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.bersling.babymonitor
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Babyphone
+        UILaunchScreen: {}
+        UIBackgroundModes: [audio]
+        UIRequiresFullScreen: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSMicrophoneUsageDescription: The child unit sends what its microphone hears to the parent unit.
+        NSCameraUsageDescription: The child unit sends camera pictures to the parent unit when you turn video on.
+        NSLocalNetworkUsageDescription: The child and parent units talk to each other over your Wi-Fi.
+        NSBonjourServices: [_babymonitor._tcp]

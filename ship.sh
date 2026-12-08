@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Build Babyphone and install it on the iPhone and/or the iPad. No App Store, no TestFlight.
+#
+#   ./ship.sh            # both devices
+#   ./ship.sh iphone     # only the phone
+#   ./ship.sh ipad       # only the iPad
+#   ./ship.sh --build    # build only, no device needed
+#
+# Signing: App Store Connect API key (IDs in .env, the .p8 in ~/.appstoreconnect/private_keys/),
+# same key as switchbot and red-wedge-timer. Install: pymobiledevice3 over USB or Wi-Fi, which
+# needs a lockdown pairing per device (see README). Each device must be registered on the
+# developer account (asc-register-device.mjs) and have Developer Mode on.
+set -euo pipefail
+cd "$(dirname "$0")"
+if [ -f .env ]; then set -a; . ./.env; set +a; fi
+
+: "${APPSTORECONNECT_KEY_ID:?set it in .env}"
+: "${APPSTORECONNECT_ISSUER_ID:?set it in .env}"
+ASC_KEY=~/.appstoreconnect/private_keys/"AuthKey_${APPSTORECONNECT_KEY_ID}.p8"
+
+IPHONE=${IPHONE_UDID:-}   # iPhone 15 Pro
+IPAD=${IPAD_UDID:-}                                 # set in .env once the iPad is paired
+PMD=(uvx --quiet --from pymobiledevice3 pymobiledevice3)
+
+case "${1:-all}" in
+	--build) targets=() ;;
+	iphone) targets=("$IPHONE") ;;
+	ipad) targets=("$IPAD") ;;
+	all) targets=("$IPHONE" "$IPAD") ;;
+	*) echo "usage: $0 [iphone|ipad|all|--build]" >&2; exit 2 ;;
+esac
+for t in ${targets[@]+"${targets[@]}"}; do
+	[ -n "$t" ] || { echo "IPAD_UDID is not set in .env. Pair the iPad first, see README." >&2; exit 1; }
+done
+
+# Wi-Fi discovery flaps, so give each device a few tries before giving up.
+reachable=()
+for udid in ${targets[@]+"${targets[@]}"}; do
+	found=false
+	for _ in 1 2 3 4 5 6; do
+		if "${PMD[@]}" usbmux list 2>/dev/null | grep -q "$udid"; then found=true; break; fi
+		/bin/sleep 5
+	done
+	if [ "$found" = true ]; then
+		reachable+=("$udid")
+	else
+		echo "!! $udid not reachable over USB or Wi-Fi. Same Wi-Fi as the Mac? Unlocked? Else plug it in." >&2
+	fi
+done
+if [ ${#targets[@]} -gt 0 ] && [ ${#reachable[@]} -eq 0 ]; then exit 1; fi
+
+xcodegen generate --quiet
+xcodebuild -quiet -project BabyMonitor.xcodeproj -scheme BabyMonitor \
+	-configuration Debug -destination "generic/platform=iOS" \
+	-derivedDataPath build/dev \
+	-allowProvisioningUpdates \
+	-authenticationKeyPath "$ASC_KEY" \
+	-authenticationKeyID "$APPSTORECONNECT_KEY_ID" \
+	-authenticationKeyIssuerID "$APPSTORECONNECT_ISSUER_ID" \
+	build
+
+APP=build/dev/Build/Products/Debug-iphoneos/BabyMonitor.app
+echo "## built $APP"
+[ ${#reachable[@]} -eq 0 ] && exit 0
+
+# Wrap the .app into an .ipa; installation_proxy is happiest with that.
+rm -rf build/ipa && mkdir -p build/ipa/Payload
+cp -R "$APP" build/ipa/Payload/
+(cd build/ipa && zip -qr BabyMonitor.ipa Payload)
+
+status=0
+for udid in "${reachable[@]}"; do
+	if "${PMD[@]}" apps install --udid "$udid" build/ipa/BabyMonitor.ipa; then
+		echo "## installed on $udid"
+	else
+		echo "!! install on $udid failed" >&2
+		status=1
+	fi
+done
+exit $status
