@@ -62,6 +62,11 @@ xcodebuild -quiet -project BabyMonitor.xcodeproj -scheme BabyMonitor \
 	build
 
 APP=build/dev/Build/Products/Debug-iphoneos/BabyMonitor.app
+# An incremental build after a profile refresh can embed the new profile without re-signing.
+if ! codesign --verify --deep --strict "$APP" 2>/dev/null; then
+	echo "!! stale signature, run again after: rm -rf build/dev" >&2
+	exit 1
+fi
 echo "## built $APP"
 [ ${#reachable[@]} -eq 0 ] && exit 0
 
