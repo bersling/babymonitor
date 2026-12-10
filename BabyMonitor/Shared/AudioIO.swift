@@ -19,6 +19,7 @@ final class AudioIO {
 	var onChunk: ((Data) -> Void)?
 
 	private(set) var capture: Bool
+	private let duckOthersWhenCapturing: Bool
 	private(set) var alarming = false
 	var isRunning: Bool { engine.isRunning }
 
@@ -40,8 +41,10 @@ final class AudioIO {
 	/// More than this queued means we fell behind; drop audio to get back to live.
 	private let maxDelay = 1.0
 
-	init(capture: Bool) {
+	/// `duckOthersWhenCapturing`: turn other apps' audio (music) down while capturing, for talk-back.
+	init(capture: Bool, duckOthersWhenCapturing: Bool = false) {
 		self.capture = capture
+		self.duckOthersWhenCapturing = duckOthersWhenCapturing
 		let nc = NotificationCenter.default
 		observers.append(nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
 			guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
@@ -99,9 +102,13 @@ final class AudioIO {
 
 		// Without capture: .playback, which plays with the ring switch on silent and keeps going
 		// when locked. With capture: speaker rather than earpiece, Bluetooth headphones in stereo.
+		// Always mixable. An exclusive session gets interrupted when you start music (or a white
+		// noise app on the child phone), and an interrupted app in the background is suspended
+		// without a sound: no monitoring, and no connection-lost alarm either.
 		let session = AVAudioSession.sharedInstance()
 		let category: AVAudioSession.Category = capture ? .playAndRecord : .playback
-		let options: AVAudioSession.CategoryOptions = capture ? [.defaultToSpeaker, .allowBluetoothA2DP] : []
+		let mixing: AVAudioSession.CategoryOptions = capture && duckOthersWhenCapturing ? .duckOthers : .mixWithOthers
+		let options: AVAudioSession.CategoryOptions = capture ? [.defaultToSpeaker, .allowBluetoothA2DP, mixing] : mixing
 		if session.category != category || session.categoryOptions != options {
 			try session.setCategory(category, mode: .default, options: options)
 		}

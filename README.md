@@ -46,6 +46,9 @@ Tips:
 - Don't swipe the parent app away in the app switcher. That ends monitoring, and nothing can warn you.
 - A phone call on the iPhone interrupts the audio. The app restarts it once the call ends.
 - Talk-back is only as loud as the child unit's volume, so set that before bedtime.
+- Music on the parent phone keeps playing, and the child's sound and the alarm play on top of it.
+  While you hold Talk the music gets quieter. "Only on noise" is the mode to use with music.
+  A white noise app on the child phone keeps playing too.
 - In the dark the iPad camera sees very little. Audio is the reliable part.
 
 ## How it works

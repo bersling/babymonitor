@@ -49,7 +49,7 @@ final class ParentUnit: ObservableObject {
 	let talkTail: TimeInterval = 1.5
 
 	private let net = DispatchQueue(label: "babymonitor.parent.net")
-	private let playback = AudioIO(capture: false)
+	private let playback = AudioIO(capture: false, duckOthersWhenCapturing: true)
 	private var wantsTalk = false
 	private var talkEnded = Date.distantPast
 	private var browser: NWBrowser?
