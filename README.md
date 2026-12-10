@@ -1,12 +1,12 @@
 # Babyphone
 
-A baby monitor for two of our own devices on the home Wi-Fi. The iPad stays in the child's room as the
-**child unit**, the iPhone comes along as the **parent unit**. It's one app, and each device picks its
+A baby monitor for two of our own devices on the home Wi-Fi. The iPad (or a spare iPhone) stays in the
+child's room as the **child unit**, the iPhone comes along as the **parent unit**. It's one app, and each device picks its
 role on first launch.
 
 ## What it does
 
-Child unit (iPad):
+Child unit (iPad or a spare iPhone):
 - Streams the microphone without pause (16 kHz mono PCM, ~32 KB/s) to every parent unit that connects.
 - Turns the camera on only while a parent unit has Video on: about 4 JPEGs a second at 640×480, front camera by default.
 - Black screen that dims itself to zero brightness after 30 s; a tap wakes it. Optional warm "night light".
@@ -79,25 +79,26 @@ asc-register-device.mjs        register a device UDID on the developer account
 
 ```sh
 ./ship.sh --build      # compile and sign, no device needed
-./ship.sh              # install on iPhone and iPad
+./ship.sh              # install on the parent iPhone and the child device
 ./ship.sh iphone       # or just one of them
+./ship.sh child
 ```
 
 Signing uses the App Store Connect API key (`.env`, gitignored, same IDs as switchbot). Install goes
 through `pymobiledevice3` over USB or Wi-Fi. The iPhone 15 Pro is already paired (see
 `~/IT-Projects/iphone-delta/README.md`).
 
-New device (the iPad, once):
+New child device (the iPad or a spare iPhone, once):
 1. Plug it in with a data cable, unlock it, tap Trust.
-2. `uvx --from pymobiledevice3 pymobiledevice3 usbmux list` shows its UDID. Put it in `.env` as `IPAD_UDID=…`.
+2. `uvx --from pymobiledevice3 pymobiledevice3 usbmux list` shows its UDID. Put it in `.env` as `CHILD_UDID=…`.
 3. `uvx --from pymobiledevice3 pymobiledevice3 lockdown pair --udid <udid>`, then
    `... lockdown wifi-connections on --udid <udid>` for later installs over Wi-Fi.
-4. `node asc-register-device.mjs <udid> "iPad"`, so the provisioning profile includes it. Xcode keeps
+4. `node asc-register-device.mjs <udid> "<name>"`, so the provisioning profile includes it. Xcode keeps
    reusing its cached wildcard profile: move
    `~/Library/Developer/Xcode/UserData/Provisioning Profiles/<uuid>.mobileprovision` (the one named
    "iOS Team Provisioning Profile: *") aside and rebuild.
-5. Turn on Developer Mode on the iPad (Settings > Privacy & Security > Developer Mode, it restarts).
-6. `./ship.sh ipad`.
+5. Turn on Developer Mode on the device (Settings > Privacy & Security > Developer Mode, it restarts).
+6. `./ship.sh child`.
 
 Deployment target is iOS 15, so older iPads work too.
 

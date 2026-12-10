@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Build Babyphone and install it on the iPhone and/or the iPad. No App Store, no TestFlight.
+# Build Babyphone and install it on the parent iPhone and/or the child device. No App Store, no TestFlight.
 #
 #   ./ship.sh            # both devices
-#   ./ship.sh iphone     # only the phone
-#   ./ship.sh ipad       # only the iPad
+#   ./ship.sh iphone     # only the parent iPhone
+#   ./ship.sh child      # only the child device (CHILD_UDID in .env: the iPad or a spare iPhone)
+#   ./ship.sh <udid>     # any other paired device
 #   ./ship.sh --build    # build only, no device needed
 #
 # Signing: App Store Connect API key (IDs in .env, the .p8 in ~/.appstoreconnect/private_keys/),
@@ -18,19 +19,20 @@ if [ -f .env ]; then set -a; . ./.env; set +a; fi
 : "${APPSTORECONNECT_ISSUER_ID:?set it in .env}"
 ASC_KEY=~/.appstoreconnect/private_keys/"AuthKey_${APPSTORECONNECT_KEY_ID}.p8"
 
-IPHONE=${IPHONE_UDID:-}   # iPhone 15 Pro
-IPAD=${IPAD_UDID:-}                                 # set in .env once the iPad is paired
+IPHONE=${IPHONE_UDID:-}   # iPhone 15 Pro, the parent unit
+CHILD=${CHILD_UDID:-}                               # set in .env once the child device is paired
 PMD=(uvx --quiet --from pymobiledevice3 pymobiledevice3)
 
 case "${1:-all}" in
 	--build) targets=() ;;
 	iphone) targets=("$IPHONE") ;;
-	ipad) targets=("$IPAD") ;;
-	all) targets=("$IPHONE" "$IPAD") ;;
-	*) echo "usage: $0 [iphone|ipad|all|--build]" >&2; exit 2 ;;
+	child | ipad) targets=("$CHILD") ;;
+	all) targets=("$IPHONE" "$CHILD") ;;
+	-*) echo "usage: $0 [iphone|child|all|<udid>|--build]" >&2; exit 2 ;;
+	*) targets=("$1") ;;
 esac
 for t in ${targets[@]+"${targets[@]}"}; do
-	[ -n "$t" ] || { echo "IPAD_UDID is not set in .env. Pair the iPad first, see README." >&2; exit 1; }
+	[ -n "$t" ] || { echo "CHILD_UDID is not set in .env. Pair the child device first, see README." >&2; exit 1; }
 done
 
 # Wi-Fi discovery flaps, so give each device a few tries before giving up.
