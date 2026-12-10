@@ -34,7 +34,7 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        NSMicrophoneUsageDescription: The child unit sends what its microphone hears to the parent unit.
+        NSMicrophoneUsageDescription: The child unit sends what its microphone hears to the parent unit. The parent unit uses it while you hold Talk.
         NSCameraUsageDescription: The child unit sends camera pictures to the parent unit when you turn video on.
         NSLocalNetworkUsageDescription: The child and parent units talk to each other over your Wi-Fi.
         NSBonjourServices: [_babymonitor._tcp]

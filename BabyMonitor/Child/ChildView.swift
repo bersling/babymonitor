@@ -47,6 +47,9 @@ struct ChildView: View {
 			if unit.videoOn {
 				Label("Camera on", systemImage: "video.fill").foregroundColor(.red)
 			}
+			if unit.parentTalking {
+				Label("Parent is talking", systemImage: "waveform").foregroundColor(.green)
+			}
 			LevelBar(level: unit.level, threshold: nil).frame(width: 280, height: 14)
 			if let problem = unit.problem {
 				Text(problem).foregroundColor(.red).multilineTextAlignment(.center).padding(.horizontal)

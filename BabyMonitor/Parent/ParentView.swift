@@ -4,6 +4,7 @@ struct ParentView: View {
 	@StateObject private var unit = ParentUnit()
 	@Binding var role: Role?
 	@Environment(\.scenePhase) private var scenePhase
+	@GestureState private var holdingTalk = false
 
 	var body: some View {
 		ScrollView {
@@ -25,9 +26,30 @@ struct ParentView: View {
 			}
 			.padding()
 		}
+		.safeAreaInset(edge: .bottom) { talkButton }
 		.onAppear { unit.start() }
 		.onDisappear { unit.stop() }
 		.onChange(of: scenePhase) { unit.setForeground($0 == .active) }
+	}
+
+	// MARK: talk
+
+	/// Hold to talk, let go to stop. A @GestureState resets by itself when the
+	/// gesture is cancelled, so the microphone can't get stuck on.
+	private var talkButton: some View {
+		let enabled = unit.link == .live
+		return Label(unit.talking ? "Talking…" : "Hold to talk", systemImage: unit.talking ? "mic.fill" : "mic")
+			.font(.title3.weight(.semibold))
+			.foregroundColor(.white)
+			.frame(maxWidth: .infinity, minHeight: 58)
+			.background(unit.talking ? Color.red : enabled ? Color.accentColor : Color.gray,
+			            in: RoundedRectangle(cornerRadius: 16))
+			.opacity(enabled ? 1 : 0.5)
+			.gesture(DragGesture(minimumDistance: 0).updating($holdingTalk) { _, holding, _ in holding = true })
+			.onChange(of: holdingTalk) { $0 ? unit.startTalking() : unit.stopTalking() }
+			.padding(.horizontal)
+			.padding(.vertical, 8)
+			.background(.bar)
 	}
 
 	// MARK: header

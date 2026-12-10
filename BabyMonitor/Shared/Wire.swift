@@ -16,6 +16,7 @@ enum Wire {
 		case video = 2    // child -> parent: one JPEG
 		case status = 3   // child -> parent: JSON `ChildStatus`
 		case command = 4  // parent -> child: JSON `ParentCommand`
+		case talk = 5     // parent -> child: the parent's voice, same format as `audio`
 	}
 
 	static func frame(_ kind: Kind, _ payload: Data) -> Data {

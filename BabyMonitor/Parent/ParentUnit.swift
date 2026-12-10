@@ -1,10 +1,12 @@
+import AVFoundation
 import AudioToolbox
 import Network
 import UIKit
 import UserNotifications
 
 /// The unit you carry: finds the child unit on the Wi-Fi, plays what it hears,
-/// and raises an alarm when the child gets loud or the link goes quiet.
+/// raises an alarm when the child gets loud or the link goes quiet, and sends
+/// your voice to the child unit while you hold Talk.
 final class ParentUnit: ObservableObject {
 	enum Link: Equatable { case searching, connecting, live, lost }
 	enum Mode: String, CaseIterable { case always, onNoise }
@@ -18,6 +20,7 @@ final class ParentUnit: ObservableObject {
 	@Published private(set) var lostAlarm = false
 	@Published private(set) var audibleUntil = Date.distantPast
 	@Published private(set) var problem: String?
+	@Published private(set) var talking = false
 
 	@Published var mode: Mode { didSet { save(mode.rawValue, "mode") } }
 	@Published var gain: Float { didSet { save(gain, "gain") } }
@@ -41,9 +44,14 @@ final class ParentUnit: ObservableObject {
 	let loudChunksForEvent = 3
 	/// Quiet time that separates two noise events, so one long cry is one event.
 	let quietBetweenEvents: TimeInterval = 30
+	/// After you let go of Talk, the child's microphone still hears the end of your
+	/// voice through the speaker. Muted and ignored for this long.
+	let talkTail: TimeInterval = 1.5
 
 	private let net = DispatchQueue(label: "babymonitor.parent.net")
-	private let playback = Playback()
+	private let playback = AudioIO(capture: false)
+	private var wantsTalk = false
+	private var talkEnded = Date.distantPast
 	private var browser: NWBrowser?
 	private var conn: NWConnection?
 	private var timer: Timer?
@@ -57,6 +65,7 @@ final class ParentUnit: ObservableObject {
 	private var lastBuzz = Date.distantPast
 	private var retryAt = Date.distantPast
 	private var connectStarted = Date.distantPast
+	private var startedAt = Date()
 
 	init() {
 		let d = UserDefaults.standard
@@ -77,6 +86,7 @@ final class ParentUnit: ObservableObject {
 	func start() {
 		guard !running else { return }
 		running = true
+		startedAt = Date()
 		UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
 		do { try playback.start() } catch { problem = "Audio: \(error.localizedDescription)" }
 		browse()
@@ -100,8 +110,64 @@ final class ParentUnit: ObservableObject {
 	/// Video is pointless with the screen off, so it pauses in the background.
 	func setForeground(_ value: Bool) {
 		foreground = value
-		if !value { frame = nil }
+		if !value {
+			frame = nil
+			stopTalking()
+		}
 		sendCommand()
+	}
+
+	// MARK: talk
+
+	/// Half duplex, like a walkie-talkie: while you talk, the child's audio is muted
+	/// here, or the child unit's speaker would echo back through this phone.
+	func startTalking() {
+		guard !wantsTalk, conn != nil, link == .live else { return }
+		wantsTalk = true
+		AVAudioSession.sharedInstance().requestRecordPermission { granted in
+			DispatchQueue.main.async {
+				// The first press shows the permission prompt; by the time it is answered
+				// the button has usually been let go.
+				guard self.wantsTalk, !self.talking, let conn = self.conn else { return }
+				guard granted else {
+					self.problem = "Microphone access is off. Turn it on in Settings > Babyphone to talk."
+					return
+				}
+				self.playback.onChunk = { pcm in
+					conn.send(content: Wire.frame(.talk, pcm), completion: .idempotent)
+				}
+				do {
+					try self.playback.setCapture(true)
+					self.talking = true
+				} catch {
+					self.playback.onChunk = nil
+					self.problem = "Microphone: \(error.localizedDescription)"
+					try? self.playback.setCapture(false)
+				}
+			}
+		}
+	}
+
+	#if DEBUG
+	private var talkTestDone = false
+
+	/// `SIMCTL_CHILD_BABYPHONE_TALK_TEST=1 xcrun simctl launch …` holds Talk for 4 s once
+	/// connected, so the talk path can be checked on simulators, which can't press a button.
+	private func runTalkTestIfAsked() {
+		guard !talkTestDone, ProcessInfo.processInfo.environment["BABYPHONE_TALK_TEST"] != nil else { return }
+		talkTestDone = true
+		DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.startTalking() }
+		DispatchQueue.main.asyncAfter(deadline: .now() + 6) { self.stopTalking() }
+	}
+	#endif
+
+	func stopTalking() {
+		wantsTalk = false
+		guard talking else { return }
+		playback.onChunk = nil
+		try? playback.setCapture(false)   // back to playback only, so the mic indicator goes away
+		talking = false
+		talkEnded = Date()
 	}
 
 	func choose(_ name: String) {
@@ -186,7 +252,10 @@ final class ParentUnit: ObservableObject {
 
 	private func connectIfPossible() {
 		guard running, conn == nil else { return }
-		if target == nil || (!children.isEmpty && !children.contains(target!) && !everLive) {
+		// Stick with the child unit from last time. Only when it hasn't shown up a few
+		// seconds after launch (renamed, or gone), fall back to whatever is there.
+		if target == nil || (!children.isEmpty && !children.contains(target!) && !everLive
+		                     && Date().timeIntervalSince(startedAt) > 5) {
 			target = children.first
 		}
 		guard let name = target else { return }
@@ -223,6 +292,7 @@ final class ParentUnit: ObservableObject {
 	}
 
 	private func disconnect() {
+		stopTalking()
 		conn?.cancel()
 		conn = nil
 		frame = nil
@@ -248,7 +318,7 @@ final class ParentUnit: ObservableObject {
 				self.status = status
 				if status.name != target { target = status.name }
 			}
-		case .command: break
+		case .command, .talk: break
 		}
 	}
 
@@ -258,6 +328,9 @@ final class ParentUnit: ObservableObject {
 		if link != .live {
 			link = .live
 			everLive = true
+			#if DEBUG
+			runTalkTestIfAsked()
+			#endif
 		}
 		if lostAlarm {
 			lostAlarm = false
@@ -267,6 +340,10 @@ final class ParentUnit: ObservableObject {
 
 		let db = PCM.level(samples)
 		level = db
+		if talking || now.timeIntervalSince(talkEnded) < talkTail {
+			playback.play(samples, gain: 0)   // keeps the timing, avoids the echo
+			return
+		}
 		let loud = db >= threshold
 		if loud {
 			lastLoud.append(now)

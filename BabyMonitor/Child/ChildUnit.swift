@@ -3,12 +3,14 @@ import Network
 import UIKit
 
 /// The unit in the child's room: advertises itself on the Wi-Fi, streams the
-/// microphone to every connected parent, and the camera to those who ask for it.
+/// microphone to every connected parent, the camera to those who ask for it, and
+/// plays a parent's voice through the speaker while they hold Talk.
 final class ChildUnit: ObservableObject {
 	@Published private(set) var parents = 0
 	@Published private(set) var level: Float = -90
 	@Published private(set) var videoOn = false
 	@Published private(set) var problem: String?
+	@Published private(set) var parentTalking = false
 	@Published var name: String {
 		didSet { UserDefaults.standard.set(name, forKey: "child.name"); restartListener(); broadcastStatus() }
 	}
@@ -19,7 +21,9 @@ final class ChildUnit: ObservableObject {
 	private let net = DispatchQueue(label: "babymonitor.child.net")
 	private var listener: NWListener?
 	private var peers: [ObjectIdentifier: Peer] = [:]   // net queue only
-	private let mic = MicCapture()
+	private let audio = AudioIO(capture: true)
+	private let talkGain: Float = 2
+	private var lastTalk = Date.distantPast
 	private let camera = CameraCapture()
 	private var videoError: String?
 	private var lastChunk = Date()
@@ -29,7 +33,7 @@ final class ChildUnit: ObservableObject {
 	init() {
 		name = UserDefaults.standard.string(forKey: "child.name") ?? "Kids room"
 		frontCamera = UserDefaults.standard.object(forKey: "child.frontCamera") as? Bool ?? true
-		mic.onChunk = { [weak self] pcm in self?.sendAudio(pcm) }
+		audio.onChunk = { [weak self] pcm in self?.sendAudio(pcm) }
 		camera.onJPEG = { [weak self] jpeg in self?.sendVideo(jpeg) }
 	}
 
@@ -52,7 +56,7 @@ final class ChildUnit: ObservableObject {
 		}
 		restartListener()
 		lastChunk = Date()
-		timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.watchdog() }
+		timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.watchdog() }
 	}
 
 	func stop() {
@@ -60,7 +64,7 @@ final class ChildUnit: ObservableObject {
 		timer?.invalidate()
 		NotificationCenter.default.removeObserver(self)
 		UIApplication.shared.isIdleTimerDisabled = false
-		mic.stop()
+		audio.stop()
 		camera.stop()
 		videoOn = false
 		listener?.cancel()
@@ -76,7 +80,7 @@ final class ChildUnit: ObservableObject {
 
 	private func startMic() {
 		do {
-			try mic.start()
+			try audio.start()
 			problem = nil
 		} catch {
 			problem = "Microphone: \(error.localizedDescription)"
@@ -85,9 +89,11 @@ final class ChildUnit: ObservableObject {
 
 	/// The audio stream doubles as the heartbeat, so a stalled microphone must not go unnoticed.
 	private func watchdog() {
-		guard running, problem == nil else { return }
+		guard running else { return }
+		if parentTalking && Date().timeIntervalSince(lastTalk) > 1 { parentTalking = false }
+		guard problem == nil else { return }
 		if Date().timeIntervalSince(lastChunk) > 3 {
-			mic.restart()
+			audio.restart()
 			lastChunk = Date()
 		}
 	}
@@ -214,9 +220,21 @@ final class ChildUnit: ObservableObject {
 			}
 		}
 		Wire.receive(on: conn, frame: { [weak self] kind, body in
-			guard kind == .command, let command = try? JSONDecoder().decode(ParentCommand.self, from: body) else { return }
-			peer.wantsVideo = command.wantsVideo
-			DispatchQueue.main.async { self?.updateCamera() }
+			guard let self = self else { return }
+			switch kind {
+			case .command:
+				guard let command = try? JSONDecoder().decode(ParentCommand.self, from: body) else { return }
+				peer.wantsVideo = command.wantsVideo
+				DispatchQueue.main.async { self.updateCamera() }
+			case .talk:
+				let samples = PCM.samples(body)
+				DispatchQueue.main.async {
+					self.audio.play(samples, gain: self.talkGain)
+					self.lastTalk = Date()
+					if !self.parentTalking { self.parentTalking = true }
+				}
+			default: break
+			}
 		}, closed: drop)
 		conn.start(queue: net)
 	}
