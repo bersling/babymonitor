@@ -23,7 +23,29 @@ struct RootView: View {
 			case nil: RolePicker(role: $role)
 			}
 		}
-		.onChange(of: role) { UserDefaults.standard.set($0?.rawValue, forKey: "role") }
+		.onAppear { StayAwake.set(role != nil) }
+		.onChange(of: role) {
+			UserDefaults.standard.set($0?.rawValue, forKey: "role")
+			StayAwake.set($0 != nil)
+		}
+	}
+}
+
+/// An idle Mac goes to sleep, and a sleeping Mac neither listens nor plays. Phones stay awake
+/// on their own: the child unit turns the idle timer off, the parent unit plays in the background.
+enum StayAwake {
+	private static var activity: NSObjectProtocol?
+
+	static func set(_ on: Bool) {
+		#if targetEnvironment(macCatalyst)
+		if on, activity == nil {
+			activity = ProcessInfo.processInfo.beginActivity(
+				options: [.userInitiated, .idleSystemSleepDisabled], reason: "Babyphone is monitoring")
+		} else if !on, let current = activity {
+			ProcessInfo.processInfo.endActivity(current)
+			activity = nil
+		}
+		#endif
 	}
 }
 

@@ -5,6 +5,7 @@
 #   ./ship.sh iphone     # only the parent iPhone
 #   ./ship.sh child      # only the child device (CHILD_UDID in .env: the iPad or a spare iPhone)
 #   ./ship.sh <udid>     # any other paired device
+#   ./ship.sh mac        # this Mac, as /Applications/Babyphone.app (Mac Catalyst)
 #   ./ship.sh --build    # build only, no device needed
 #
 # Signing: App Store Connect API key (IDs in .env, the .p8 in ~/.appstoreconnect/private_keys/),
@@ -14,6 +15,27 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 if [ -f .env ]; then set -a; . ./.env; set +a; fi
+
+# The Mac runs the same app through Mac Catalyst, signed to run locally: no profile, no device
+# registration, no API key.
+if [ "${1:-}" = mac ]; then
+	DEST=${MAC_APP:-/Applications/Babyphone.app}
+	if pgrep -f "$DEST/Contents/MacOS/" >/dev/null; then
+		echo "!! Babyphone is running on this Mac and may be monitoring. Quit it first." >&2
+		exit 1
+	fi
+	xcodegen generate --quiet
+	xcodebuild -quiet -project BabyMonitor.xcodeproj -scheme BabyMonitor \
+		-configuration Debug -destination "generic/platform=macOS,variant=Mac Catalyst" \
+		-derivedDataPath build/mac \
+		CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
+		build
+	rm -rf "$DEST"
+	cp -R build/mac/Build/Products/Debug-maccatalyst/BabyMonitor.app "$DEST"
+	echo "## installed $DEST"
+	open "$DEST"
+	exit 0
+fi
 
 : "${APPSTORECONNECT_KEY_ID:?set it in .env}"
 : "${APPSTORECONNECT_ISSUER_ID:?set it in .env}"
@@ -28,7 +50,7 @@ case "${1:-all}" in
 	iphone) targets=("$IPHONE") ;;
 	child | ipad) targets=("$CHILD") ;;
 	all) targets=("$IPHONE" "$CHILD") ;;
-	-*) echo "usage: $0 [iphone|child|all|<udid>|--build]" >&2; exit 2 ;;
+	-*) echo "usage: $0 [iphone|child|all|mac|<udid>|--build]" >&2; exit 2 ;;
 	*) targets=("$1") ;;
 esac
 for t in ${targets[@]+"${targets[@]}"}; do

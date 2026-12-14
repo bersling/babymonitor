@@ -30,8 +30,15 @@ final class ChildUnit: ObservableObject {
 	private var timer: Timer?
 	private var running = false
 
+	/// Parents find a child by its name, so a Mac must not show up as a second "Kids room".
+	#if targetEnvironment(macCatalyst)
+	private static let defaultName = "Mac"
+	#else
+	private static let defaultName = "Kids room"
+	#endif
+
 	init() {
-		name = UserDefaults.standard.string(forKey: "child.name") ?? "Kids room"
+		name = UserDefaults.standard.string(forKey: "child.name") ?? Self.defaultName
 		frontCamera = UserDefaults.standard.object(forKey: "child.frontCamera") as? Bool ?? true
 		audio.onChunk = { [weak self] pcm in self?.sendAudio(pcm) }
 		camera.onJPEG = { [weak self] jpeg in self?.sendVideo(jpeg) }

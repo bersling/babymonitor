@@ -89,7 +89,7 @@ BabyMonitor/
   Parent/                      ParentUnit (client, alarms, talk), ParentView
   Assets.xcassets              icon, drawn by make-icon.swift
 project.yml                    xcodegen spec, Info.plist comes from here
-ship.sh                        build + install on the devices
+ship.sh                        build + install on the devices and the Mac
 asc-register-device.mjs        register a device UDID on the developer account
 ```
 
@@ -100,6 +100,7 @@ asc-register-device.mjs        register a device UDID on the developer account
 ./ship.sh              # install on the parent iPhone and the child device
 ./ship.sh iphone       # or just one of them
 ./ship.sh child
+./ship.sh mac          # this Mac, see below
 ```
 
 Signing uses the App Store Connect API key (`.env`, gitignored, same IDs as switchbot). Install goes
@@ -119,6 +120,18 @@ New child device (the iPad or a spare iPhone, once):
 6. `./ship.sh child`.
 
 Deployment target is iOS 15, so older iPads work too.
+
+### On the Mac
+
+`./ship.sh mac` builds the same app with Mac Catalyst, signs it to run locally (no profile, no
+device registration) and installs it as `/Applications/Babyphone.app`. It refuses while Babyphone
+is running on the Mac, because that copy may be monitoring.
+
+- Either role works. A Mac child unit starts out named "Mac", not "Kids room": parents find their
+  child by name.
+- While a role is open the app keeps the Mac from idle sleep. Closing the lid still sleeps it, and
+  a sleeping Mac neither listens nor plays.
+- Vibration and screen dimming do nothing on a Mac.
 
 ## Testing on simulators
 
