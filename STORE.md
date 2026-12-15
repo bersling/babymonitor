@@ -3,6 +3,8 @@
 Decided 2026-12-15: free, worldwide, iPhone and iPad. Apple-silicon Macs and Vision Pro get the
 iPad version through the store, no separate build. App Store name "Moonwave: Wi-Fi Baby Monitor",
 home-screen name "Moonwave", bundle id `com.bersling.babymonitor` (registered 2026-12-15).
+App record: Apple ID **6847421747**, SKU moonwave,
+https://appstoreconnect.apple.com/apps/6847421747/distribution
 The GitHub repo becomes public before submission: README is the support page, PRIVACY.md the policy.
 
 ## Tools
@@ -15,12 +17,14 @@ The GitHub repo becomes public before submission: README is the support page, PR
 
 ## Steps
 
-1. [ ] **Web UI, Daniel**: App Store Connect > Apps > + > New App: platform iOS, name
+1. [x] **Web UI** (done 2026-12-15 by Claude in Chrome): App Store Connect > Apps > + > New App: platform iOS, name
        "Moonwave: Wi-Fi Baby Monitor", language English (U.S.), bundle id com.bersling.babymonitor,
        SKU moonwave, full access. If the name is taken, try another and change `asc-store.mjs` to match.
-2. [ ] **Web UI, Daniel**: App Privacy > "Data Not Collected", publish. Pricing and Availability >
-       Free, all countries, and leave "available on Mac" and "Apple Vision Pro" on.
-3. [ ] Pairing and encryption (see below). Recommended before release.
+2. [x] **Web UI** (done 2026-12-15): App Privacy "Data Not Collected", published. Price $0.00, base US.
+       Available in 174 countries: all except China mainland, which now wants ICP, AIGC and security
+       filings for new apps. Apple-silicon Mac and Vision Pro availability on. Also done through the
+       API: subtitle, privacy policy URL, categories (Lifestyle, Utilities), age rating.
+3. [ ] Pairing and encryption (see below). Daniel agreed: do it before release.
 4. [ ] Install the new build on both phones and use it for a night: talk-back, music on the parent,
        pairing. The store build is code the phones have not run yet.
 5. [ ] Screenshots: `store/screenshots/iphone/*.png` at 1320x2868 and `store/screenshots/ipad/*.png`

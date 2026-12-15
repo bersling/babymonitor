@@ -230,7 +230,7 @@ async function ageRating() {
 	].map((k) => [k, 'NONE']));
 	const no = Object.fromEntries([
 		'gambling', 'unrestrictedWebAccess', 'lootBox', 'advertising', 'messagingAndChat',
-		'userGeneratedContent', 'parentalControls', 'ageAssurance', 'healthOrWellnessTopics',
+		'userGeneratedContent', 'parentalControls', 'ageAssurance', 'healthOrWellnessTopics', 'socialMedia',
 	].map((k) => [k, false]));
 	await call('PATCH', `/ageRatingDeclarations/${id}`, {
 		data: { type: 'ageRatingDeclarations', id, attributes: { ...none, ...no, kidsAgeBand: null } },
