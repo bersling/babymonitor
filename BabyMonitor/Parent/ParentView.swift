@@ -5,6 +5,11 @@ struct ParentView: View {
 	@Binding var role: Role?
 	@Environment(\.scenePhase) private var scenePhase
 	@GestureState private var holdingTalk = false
+	@State private var scanning = false
+	@State private var pasteProblem: String?
+
+	private var paired: Bool { !unit.pairings.isEmpty }
+	private var refused: Bool { unit.target.map(unit.refused.contains) ?? false }
 
 	var body: some View {
 		ScrollView {
@@ -14,10 +19,13 @@ struct ParentView: View {
 				if let problem = unit.problem {
 					Text(problem).foregroundColor(.red).font(.callout).frame(maxWidth: .infinity, alignment: .leading)
 				}
-				if unit.wantsVideo { video }
-				sound
-				settings
-				events
+				if !paired || refused { pairCard }
+				if paired {
+					if unit.wantsVideo { video }
+					sound
+					settings
+					events
+				}
 				Text("Hold to leave parent mode")
 					.font(.footnote)
 					.foregroundColor(.secondary)
@@ -26,7 +34,8 @@ struct ParentView: View {
 			}
 			.padding()
 		}
-		.safeAreaInset(edge: .bottom) { talkButton }
+		.safeAreaInset(edge: .bottom) { if paired { talkButton } }
+		.sheet(isPresented: $scanning) { ScanSheet { unit.pair($0) } }
 		.onAppear { unit.start() }
 		.onDisappear { unit.stop() }
 		.onChange(of: scenePhase) { unit.setForeground($0 == .active) }
@@ -52,12 +61,63 @@ struct ParentView: View {
 			.background(.bar)
 	}
 
+	// MARK: pairing
+
+	private var pairCard: some View {
+		VStack(alignment: .leading, spacing: 12) {
+			Label(refused ? "\(unit.childName) has a new code" : "Pair with the child unit", systemImage: "qrcode.viewfinder")
+				.font(.headline)
+			Text(refused
+				? "Scan the code on the child unit again. It's under “Pair a parent unit”."
+				: "On the child unit, tap “Pair a parent unit” and scan the code it shows.")
+				.font(.callout)
+				.foregroundColor(.secondary)
+			HStack(spacing: 12) {
+				Button { scanning = true } label: { Label("Scan code", systemImage: "camera") }
+					.buttonStyle(.borderedProminent)
+				pasteButton
+			}
+			if let pasteProblem = pasteProblem {
+				Text(pasteProblem).font(.caption).foregroundColor(.red)
+			}
+			if !unit.strangers.isEmpty && !refused {
+				Text("Child units on this Wi-Fi: \(unit.strangers.map(\.name).joined(separator: ", "))")
+					.font(.caption)
+					.foregroundColor(.secondary)
+			}
+		}
+		.frame(maxWidth: .infinity, alignment: .leading)
+		.card()
+	}
+
+	/// For a parent unit without a camera: the child unit can copy its code, and the clipboard
+	/// reaches the Mac or iPad through Universal Clipboard.
+	@ViewBuilder private var pasteButton: some View {
+		if #available(iOS 16, *) {
+			PasteButton(payloadType: String.self) { texts in
+				DispatchQueue.main.async { pasted(texts.first) }
+			}
+		} else {
+			Button { pasted(UIPasteboard.general.string) } label: { Label("Paste", systemImage: "doc.on.clipboard") }
+				.buttonStyle(.bordered)
+		}
+	}
+
+	private func pasted(_ text: String?) {
+		guard let code = text.flatMap(PairingCode.init(text:)) else {
+			pasteProblem = "The clipboard has no Moonwave code. Tap “Copy code” on the child unit first."
+			return
+		}
+		pasteProblem = nil
+		unit.pair(code)
+	}
+
 	// MARK: header
 
 	private var header: some View {
 		HStack(alignment: .firstTextBaseline) {
 			VStack(alignment: .leading, spacing: 4) {
-				Text(unit.status?.name ?? "Moonwave").font(.largeTitle.bold())
+				Text(unit.status?.name ?? unit.current?.name ?? "Moonwave").font(.largeTitle.bold())
 				HStack(spacing: 6) {
 					Circle().fill(linkColor).frame(width: 10, height: 10)
 					Text(linkText).foregroundColor(.secondary)
@@ -69,16 +129,33 @@ struct ParentView: View {
 			}
 		}
 		.overlay(alignment: .topTrailing) {
-			if unit.children.count > 1 {
-				Menu {
-					ForEach(unit.children, id: \.self) { name in Button(name) { unit.choose(name) } }
-				} label: { Image(systemName: "list.bullet").padding(8) }
-				.offset(y: -36)
+			if paired { childMenu.offset(y: -36) }
+		}
+	}
+
+	private var childMenu: some View {
+		Menu {
+			if unit.pairings.count > 1 {
+				ForEach(unit.pairings, id: \.id) { child in
+					Button { unit.choose(child.id) } label: {
+						if child.id == unit.target { Label(child.name, systemImage: "checkmark") } else { Text(child.name) }
+					}
+				}
+				Divider()
 			}
+			Button { scanning = true } label: { Label("Pair a child unit", systemImage: "qrcode.viewfinder") }
+			if let current = unit.current {
+				Button(role: .destructive) { unit.forget(current.id) } label: {
+					Label("Forget \(current.name)", systemImage: "trash")
+				}
+			}
+		} label: {
+			Image(systemName: "ellipsis.circle").font(.title3).padding(8)
 		}
 	}
 
 	private var linkColor: Color {
+		if !paired { return .gray }
 		switch unit.link {
 		case .live: return .green
 		case .connecting, .searching: return .yellow
@@ -87,10 +164,12 @@ struct ParentView: View {
 	}
 
 	private var linkText: String {
+		if !paired { return "Not paired yet" }
+		if refused && unit.link != .live { return "Waiting for the new code" }
 		switch unit.link {
 		case .live: return "Connected"
 		case .connecting: return "Connecting…"
-		case .searching: return unit.children.isEmpty ? "Looking for the child unit…" : "Found \(unit.children.joined(separator: ", "))"
+		case .searching: return "Looking for \(unit.childName)…"
 		case .lost: return unit.lostAlarm ? "Connection lost" : "Reconnecting…"
 		}
 	}

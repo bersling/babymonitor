@@ -12,8 +12,15 @@ final class ChildUnit: ObservableObject {
 	@Published private(set) var problem: String?
 	@Published private(set) var parentTalking = false
 	@Published var name: String {
-		didSet { UserDefaults.standard.set(name, forKey: "child.name"); restartListener(); broadcastStatus() }
+		didSet {
+			UserDefaults.standard.set(name, forKey: "child.name")
+			code.name = name
+			restartListener()
+			broadcastStatus()
+		}
 	}
+	/// What the QR code says. Its key stays until someone makes a new code.
+	@Published private(set) var code: PairingCode
 	@Published var frontCamera: Bool {
 		didSet { UserDefaults.standard.set(frontCamera, forKey: "child.frontCamera"); updateCamera(force: true) }
 	}
@@ -30,11 +37,20 @@ final class ChildUnit: ObservableObject {
 	private var timer: Timer?
 	private var running = false
 
-	/// Parents find a child by its name, so a Mac must not show up as a second "Kids room".
+	/// Parent units list child units by name, so a Mac shouldn't show up as a second "Kids room".
 	private static let defaultName = ProcessInfo.processInfo.isMacCatalystApp ? "Mac" : "Kids room"
 
 	init() {
-		name = UserDefaults.standard.string(forKey: "child.name") ?? Self.defaultName
+		let name = UserDefaults.standard.string(forKey: "child.name") ?? Self.defaultName
+		self.name = name
+		if let data = Vault.read("child"), var saved = try? JSONDecoder().decode(PairingCode.self, from: data) {
+			saved.name = name
+			code = saved
+		} else {
+			let fresh = PairingCode.random(name: name)
+			Vault.write(try? JSONEncoder().encode(fresh), "child")
+			code = fresh
+		}
 		frontCamera = UserDefaults.standard.object(forKey: "child.frontCamera") as? Bool ?? true
 		audio.onChunk = { [weak self] pcm in self?.sendAudio(pcm) }
 		camera.onJPEG = { [weak self] jpeg in self?.sendVideo(jpeg) }
@@ -58,6 +74,10 @@ final class ChildUnit: ObservableObject {
 			}
 		}
 		restartListener()
+		#if DEBUG
+		// Simulators have no camera to scan with, see "Testing on simulators" in the README.
+		if ProcessInfo.processInfo.environment["BABYPHONE_PRINT_CODE"] != nil { NSLog("pairing code: %@", code.text) }
+		#endif
 		lastChunk = Date()
 		timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.watchdog() }
 	}
@@ -77,6 +97,14 @@ final class ChildUnit: ObservableObject {
 			self.peers.removeAll()
 		}
 		parents = 0
+	}
+
+	/// Parent units paired with the old code can't connect any more until they scan the new one.
+	func newCode() {
+		code.key = PairingCode.randomBytes(32)
+		Vault.write(try? JSONEncoder().encode(code), "child")
+		net.async { self.peers.values.forEach { $0.conn.cancel() } }
+		restartListener()
 	}
 
 	// MARK: microphone
@@ -172,8 +200,9 @@ final class ChildUnit: ObservableObject {
 		guard running else { return }
 		listener?.cancel()
 		do {
-			let listener = try NWListener(using: Wire.parameters())
-			listener.service = NWListener.Service(name: name, type: Wire.serviceType)
+			let listener = try NWListener(using: Wire.parameters(key: code.key))
+			listener.service = NWListener.Service(name: name, type: Wire.serviceType, domain: nil,
+			                                      txtRecord: NWTXTRecord(["id": code.id, "check": code.check]))
 			listener.newConnectionHandler = { [weak self] conn in self?.accept(conn) }
 			listener.stateUpdateHandler = { [weak self, weak listener] state in
 				guard let self = self, let listener = listener, listener === self.listener else { return }
@@ -199,28 +228,33 @@ final class ChildUnit: ObservableObject {
 	private func accept(_ conn: NWConnection) {   // net queue
 		let peer = Peer(conn)
 		let id = ObjectIdentifier(peer)
-		peers[id] = peer
-		publishPeerCount()
 		var gone = false
 		let drop = { [weak self] in
 			guard let self = self, !gone else { return }
 			gone = true
 			conn.cancel()
-			self.peers[id] = nil
+			guard self.peers.removeValue(forKey: id) != nil else { return }
 			self.publishPeerCount()
 			DispatchQueue.main.async { self.updateCamera() }
 		}
 		conn.stateUpdateHandler = { [weak self] state in
+			guard let self = self else { return }
 			switch state {
 			case .ready:
+				// Only a parent unit with the pairing key gets past the TLS handshake.
+				self.peers[id] = peer
+				self.publishPeerCount()
 				DispatchQueue.main.async {
-					guard let self = self else { return }
+					UserDefaults.standard.set(true, forKey: "child.paired")
 					let frame = self.status()
 					self.net.async { peer.send(frame, droppable: false) }
 				}
 			case .failed, .cancelled: drop()
 			default: break
 			}
+		}
+		net.asyncAfter(deadline: .now() + 10) { [weak self] in
+			if self?.peers[id] == nil { drop() }   // never finished the handshake
 		}
 		Wire.receive(on: conn, frame: { [weak self] kind, body in
 			guard let self = self else { return }

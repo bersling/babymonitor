@@ -18,22 +18,29 @@ This traffic goes directly from one of your devices to the other over your netwo
 go through the internet or any server. Nothing is recorded: sound and pictures are played or shown
 as they arrive and then discarded.
 
-The connection between the devices is not encrypted, and any device on the same network that runs
-Moonwave can find a child unit and listen to it. Use Moonwave on a private home network that is
-protected by a password, not on public or shared Wi-Fi.
+A parent unit has to be paired with the child unit before it can connect: the child unit shows a
+code with a random key, and the parent unit scans it. The connection is encrypted with that key
+(TLS). Other devices on the same network can see that a child unit is there and what it is called,
+but they can't connect to it or listen in. Anyone who gets hold of the code can listen, so make a
+new code on the child unit if someone else has seen it.
 
 ## What is stored on your device
 
 Your settings: the device's role (child or parent), the child unit's name, the volume, the noise
 threshold and similar choices. They stay in the app's own storage on the device and are removed
-when you delete the app. The parent unit keeps a list of noise events (times only) while it runs.
+when you delete the app.
+
+Pairing keys: the child unit's key and the keys of the child units a parent unit has paired with.
+They are kept in the device's keychain and never leave the device except as the pairing code you
+show. iOS may keep keychain entries after the app is deleted, so a reinstalled app can still be paired. The parent unit keeps a list of noise events (times only) while it runs.
 That list is not saved.
 
 ## Permissions
 
 - **Microphone**: the child unit listens to the room. The parent unit uses the microphone only
   while you hold the talk button.
-- **Camera**: the child unit, only while a parent unit has video on.
+- **Camera**: the child unit, only while a parent unit has video on. The parent unit, to scan the
+  child unit's pairing code.
 - **Local network**: to find the other device and connect to it.
 - **Notifications**: the parent unit tells you about noise and a lost connection while it runs in
   the background. Notifications are created on the device itself and are not sent through any server.

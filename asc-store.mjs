@@ -40,8 +40,9 @@ const LISTING = {
 • Battery level of the child's device
 • A dark screen or a warm night light in the child's room
 • Keeps working with the parent phone locked, and while you listen to music
+• Paired and encrypted: only the devices that scanned the child unit's code can listen
 
-Getting started: install Moonwave on both devices and join the same Wi-Fi. Choose "Child unit" on one and "Parent unit" on the other. They find each other by themselves.
+Getting started: install Moonwave on both devices and join the same Wi-Fi. Choose "Child unit" on one and "Parent unit" on the other. The child unit shows a code; scan it once with the parent unit. After that they find each other by themselves.
 
 Moonwave is a convenience, not a medical device or a safety device. It does not replace looking after your child. Keep the child unit plugged in and out of the child's reach.`,
 	keywords: 'babyphone,baby,monitor,wifi,wlan,audio,video,camera,crying,sleep,toddler,nursery,intercom,parents',
@@ -53,11 +54,14 @@ Moonwave is a convenience, not a medical device or a safety device. It does not 
 
 const REVIEW_NOTES = `Moonwave needs two devices (iPhone or iPad, any mix) on the same Wi-Fi network. There is no account and no server: the devices find each other with Bonjour and connect directly on the local network.
 
-1. Device A: open Moonwave, choose "Child unit", allow the microphone and local network access.
-2. Device B: open Moonwave, choose "Parent unit", allow local network access and notifications. Within a few seconds it shows the child unit's name and plays what device A hears.
+1. Device A: open Moonwave, choose "Child unit", allow the microphone and local network access. It shows a pairing code (a QR code).
+2. Device B: open Moonwave, choose "Parent unit", allow local network access and notifications. Tap "Scan code", allow the camera and point it at device A's code. Within a few seconds device B shows the child unit's name and plays what device A hears.
+   Without a camera: tap "Copy code" on device A and "Paste" on device B (Universal Clipboard, same Apple Account).
 3. On device B, turn "Video" on to see device A's camera, and hold the button at the bottom ("Hold to talk") to speak through device A.
 4. Lock device B: the sound keeps playing. That is what the audio background mode is for.
 5. Quit the app on device A: after about 10 seconds device B sounds a connection-lost alarm.
+
+The connection is TLS with the key from the pairing code, so a device that hasn't scanned the code can't connect. "Pair a parent unit" on device A shows the code again; "New code" there unpairs all parent units.
 
 To change a device's role, hold "Hold to stop" (child) or "Hold to leave parent mode" (parent) for two seconds.`;
 

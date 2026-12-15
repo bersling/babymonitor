@@ -24,9 +24,12 @@ The GitHub repo becomes public before submission: README is the support page, PR
        Available in 174 countries: all except China mainland, which now wants ICP, AIGC and security
        filings for new apps. Apple-silicon Mac and Vision Pro availability on. Also done through the
        API: subtitle, privacy policy URL, categories (Lifestyle, Utilities), age rating.
-3. [ ] Pairing and encryption (see below). Daniel agreed: do it before release.
+3. [x] Pairing and encryption (done 2026-12-15, see below). Tested on two simulators: pair, refuse
+       a stale key, new code while connected. The camera scanner itself still needs a real device.
 4. [ ] Install the new build on both phones and use it for a night: talk-back, music on the parent,
-       pairing. The store build is code the phones have not run yet.
+       pairing. The store build is code the phones have not run yet. The new build uses another
+       Bonjour type (`_moonwave._tcp`) and TLS, so the old and new builds can't see each other:
+       install on both phones at once, then scan the code once.
 5. [ ] Screenshots: `store/screenshots/iphone/*.png` at 1320x2868 and `store/screenshots/ipad/*.png`
        at 2064x2752, from simulators with a demo picture. No photos of real children.
 6. [ ] Make the repo public, so that the privacy policy URL works.
@@ -35,14 +38,16 @@ The GitHub repo becomes public before submission: README is the support page, PR
 8. [ ] Ask Daniel, then `node asc-store.mjs submit`. If the API only says "not in valid state",
        press "Add for Review" on the version page in the web UI to see what's missing.
 
-## Pairing and encryption (before release)
+## Pairing and encryption
 
-Right now any device on the same Wi-Fi that runs the app can find a child unit and listen, and
-the stream is plain TCP. That's fine at home, but not on hotel or other shared Wi-Fi, which
-strangers can join. Plan: the child unit shows a QR code with a random 256-bit key. The parent
-scans it once and stores it per child. The connection becomes TLS with that pre-shared key
-(Network.framework, `sec_protocol_options_add_pre_shared_key`). A parent without the key can't
-connect, and nobody else on the network can listen. Update PRIVACY.md afterwards.
+Built 2026-12-15, details in the README under "How it works". The child unit shows a QR code with a
+random 256-bit key. The parent scans it once and stores it per child, in the keychain. The connection
+is TLS with that pre-shared key (Network.framework, `sec_protocol_options_add_pre_shared_key`). A
+parent without the key can't connect, and nobody else on the network can listen. PRIVACY.md, the
+review notes and the description say so.
+
+Export compliance: the TLS comes from the OS (Network.framework), and the app ships no crypto of its
+own. That's "only Apple's built-in encryption", so `ITSAppUsesNonExemptEncryption` stays false.
 
 ## Not copying anyone
 

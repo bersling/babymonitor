@@ -11,8 +11,17 @@ final class ParentUnit: ObservableObject {
 	enum Link: Equatable { case searching, connecting, live, lost }
 	enum Mode: String, CaseIterable { case always, onNoise }
 
+	/// A child unit that is on the network right now.
+	struct Found: Equatable {
+		var id: String
+		var name: String
+		var check: String
+		var endpoint: NWEndpoint
+	}
+
 	@Published private(set) var link = Link.searching
-	@Published private(set) var children: [String] = []
+	@Published private(set) var found: [Found] = []
+	@Published private(set) var pairings: [PairingCode]
 	@Published private(set) var status: ChildStatus?
 	@Published private(set) var level: Float = -90
 	@Published private(set) var frame: UIImage?
@@ -33,7 +42,17 @@ final class ParentUnit: ObservableObject {
 			sendCommand()
 		}
 	}
-	@Published private(set) var target: String? { didSet { save(target, "target") } }
+	/// The id of the child unit to listen to.
+	@Published private(set) var target: String? { didSet { save(target, "child") } }
+
+	var current: PairingCode? { pairings.first { $0.id == target } }
+	var childName: String { status?.name ?? current?.name ?? "the child unit" }
+	/// Child units on the network that this unit isn't paired with.
+	var strangers: [Found] { found.filter { child in !pairings.contains { $0.id == child.id } } }
+	/// Paired child units on the network whose key has changed: they made a new code.
+	var refused: Set<String> {
+		Set(found.filter { child in pairings.contains { $0.id == child.id && $0.check != child.check } }.map(\.id))
+	}
 
 	/// Seconds without audio before the connection-lost alarm goes off. Short
 	/// drops (Wi-Fi roaming, a restart of the child app) reconnect silently.
@@ -74,7 +93,8 @@ final class ParentUnit: ObservableObject {
 		threshold = d.object(forKey: "parent.threshold") as? Float ?? -40
 		rotation = d.integer(forKey: "parent.rotation")
 		wantsVideo = d.bool(forKey: "parent.video")
-		target = d.string(forKey: "parent.target")
+		target = d.string(forKey: "parent.child")
+		pairings = Vault.read("parent").flatMap { try? JSONDecoder().decode([PairingCode].self, from: $0) } ?? []
 	}
 
 	private func save(_ value: Any?, _ key: String) {
@@ -90,6 +110,10 @@ final class ParentUnit: ObservableObject {
 		UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
 		do { try playback.start() } catch { problem = "Audio: \(error.localizedDescription)" }
 		browse()
+		#if DEBUG
+		// Simulators can't scan: `SIMCTL_CHILD_BABYPHONE_PAIR=<code> xcrun simctl launch …`
+		if let text = ProcessInfo.processInfo.environment["BABYPHONE_PAIR"], let code = PairingCode(text: text) { pair(code) }
+		#endif
 		timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.watchdog() }
 		RunLoop.main.add(timer!, forMode: .common)
 	}
@@ -170,12 +194,35 @@ final class ParentUnit: ObservableObject {
 		talkEnded = Date()
 	}
 
-	func choose(_ name: String) {
-		target = name
+	/// nil picks whichever paired child unit is around.
+	func choose(_ id: String?) {
+		target = id
 		disconnect()
 		everLive = false
+		status = nil
+		lostAlarm = false
+		playback.setAlarm(false)
 		link = .searching
 		connectIfPossible()
+	}
+
+	// MARK: pairing
+
+	func pair(_ code: PairingCode) {
+		pairings.removeAll { $0.id == code.id }
+		pairings.append(code)
+		savePairings()
+		choose(code.id)
+	}
+
+	func forget(_ id: String) {
+		pairings.removeAll { $0.id == id }
+		savePairings()
+		if target == id { choose(nil) }
+	}
+
+	private func savePairings() {
+		Vault.write(try? JSONEncoder().encode(pairings), "parent")
 	}
 
 	func acknowledgeAlarm() {
@@ -207,7 +254,7 @@ final class ParentUnit: ObservableObject {
 				lostAlarm = true
 				alarmAcknowledged = false
 				playback.setAlarm(true)
-				notify("Connection lost", "No sound from \(status?.name ?? "the child unit") for \(Int(lostAfter)) seconds.")
+				notify("Connection lost", "No sound from \(childName) for \(Int(lostAfter)) seconds.")
 			}
 			if !alarmAcknowledged && now.timeIntervalSince(lastBuzz) > 3 {
 				lastBuzz = now
@@ -219,14 +266,17 @@ final class ParentUnit: ObservableObject {
 	// MARK: network
 
 	private func browse() {
-		let browser = NWBrowser(for: .bonjour(type: Wire.serviceType, domain: nil), using: NWParameters())
+		let browser = NWBrowser(for: .bonjourWithTXTRecord(type: Wire.serviceType, domain: nil), using: NWParameters())
 		browser.browseResultsChangedHandler = { [weak self] results, _ in
-			let names = results.compactMap { result -> String? in
-				if case .service(let name, _, _, _) = result.endpoint { return name }
-				return nil
-			}.sorted()
+			var found: [Found] = []
+			for result in results {
+				guard case .service(let name, _, _, _) = result.endpoint, case .bonjour(let txt) = result.metadata,
+				      let id = txt["id"], let check = txt["check"], !found.contains(where: { $0.id == id }) else { continue }
+				found.append(Found(id: id, name: name, check: check, endpoint: result.endpoint))
+			}
+			found.sort { $0.name < $1.name }
 			DispatchQueue.main.async {
-				self?.children = names
+				self?.found = found
 				if self?.conn == nil { self?.connectIfPossible() }
 			}
 		}
@@ -252,16 +302,18 @@ final class ParentUnit: ObservableObject {
 
 	private func connectIfPossible() {
 		guard running, conn == nil else { return }
+		// A key that doesn't match fails the TLS handshake, but the connection keeps retrying
+		// instead of reporting it, so don't try.
+		let here = found.filter { child in pairings.contains { $0.id == child.id && $0.check == child.check } }
 		// Stick with the child unit from last time. Only when it hasn't shown up a few
-		// seconds after launch (renamed, or gone), fall back to whatever is there.
-		if target == nil || (!children.isEmpty && !children.contains(target!) && !everLive
+		// seconds after launch, fall back to another paired one that is around.
+		if target == nil || (!here.isEmpty && !here.contains { $0.id == target } && !everLive
 		                     && Date().timeIntervalSince(startedAt) > 5) {
-			target = children.first
+			target = here.first?.id
 		}
-		guard let name = target else { return }
+		guard let child = here.first(where: { $0.id == target }), let key = current?.key else { return }
 
-		let endpoint = NWEndpoint.service(name: name, type: Wire.serviceType, domain: "local.", interface: nil)
-		let conn = NWConnection(to: endpoint, using: Wire.parameters())
+		let conn = NWConnection(to: child.endpoint, using: Wire.parameters(key: key))
 		self.conn = conn
 		if link != .lost { link = .connecting }
 		retryAt = Date().addingTimeInterval(3)
@@ -316,7 +368,10 @@ final class ParentUnit: ObservableObject {
 		case .status:
 			if let status = try? JSONDecoder().decode(ChildStatus.self, from: body) {
 				self.status = status
-				if status.name != target { target = status.name }
+				if let i = pairings.firstIndex(where: { $0.id == target }), pairings[i].name != status.name {
+					pairings[i].name = status.name
+					savePairings()
+				}
 			}
 		case .command, .talk: break
 		}
@@ -335,7 +390,7 @@ final class ParentUnit: ObservableObject {
 		if lostAlarm {
 			lostAlarm = false
 			playback.setAlarm(false)
-			notify("Connected again", "Sound from \(status?.name ?? "the child unit") is back.")
+			notify("Connected again", "Sound from \(childName) is back.")
 		}
 
 		let db = PCM.level(samples)
@@ -362,7 +417,7 @@ final class ParentUnit: ObservableObject {
 		events.insert(now, at: 0)
 		if events.count > 100 { events.removeLast() }
 		AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
-		notify("Noise", "\(status?.name ?? "Child unit") is getting loud.")
+		notify("Noise", "\(status?.name ?? current?.name ?? "The child unit") is getting loud.")
 	}
 
 	private func notify(_ title: String, _ body: String) {

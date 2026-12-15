@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Mostly black, so it doesn't light up the room. Dims itself after 30 seconds;
 /// a tap wakes it. Leaving needs a long press, so a toddler can't end it by accident.
@@ -10,6 +11,9 @@ struct ChildView: View {
 	@State private var brightness = UIScreen.main.brightness
 	@State private var editingName = ""
 	@State private var nightLight = UserDefaults.standard.bool(forKey: "child.nightLight")
+	/// Shows by itself until the first parent unit has connected.
+	@State private var showPairing = !UserDefaults.standard.bool(forKey: "child.paired")
+	@State private var shownParents = 0
 	private let tick = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
 
 	var body: some View {
@@ -29,8 +33,13 @@ struct ChildView: View {
 			UIScreen.main.brightness = brightness
 		}
 		.onReceive(tick) { _ in
-			if !dimmed && Date().timeIntervalSince(lastTouch) > 30 { dim() }
+			if !dimmed && !showPairing && Date().timeIntervalSince(lastTouch) > 30 { dim() }
 		}
+		.onChange(of: unit.parents) { count in
+			if count > shownParents { showPairing = false }   // the parent unit scanned the code
+			shownParents = count
+		}
+		.sheet(isPresented: $showPairing, onDismiss: { lastTouch = Date() }) { PairingSheet(unit: unit) }
 		.preferredColorScheme(.dark)
 		.statusBar(hidden: true)
 	}
@@ -65,6 +74,8 @@ struct ChildView: View {
 				Toggle("Front camera", isOn: $unit.frontCamera).frame(width: 260)
 				Toggle("Night light", isOn: $nightLight).frame(width: 260)
 					.onChange(of: nightLight) { UserDefaults.standard.set($0, forKey: "child.nightLight") }
+				Button { showPairing = true } label: { Label("Pair a parent unit", systemImage: "qrcode") }
+					.buttonStyle(.bordered)
 			}
 			.padding(.top, 20)
 
@@ -98,6 +109,64 @@ struct ChildView: View {
 			dimmed = false
 			UIScreen.main.brightness = brightness
 		}
+	}
+}
+
+/// The code a parent unit scans once to listen to this child unit.
+struct PairingSheet: View {
+	@ObservedObject var unit: ChildUnit
+	@Environment(\.dismiss) private var dismiss
+	@State private var copied = false
+	@State private var confirmNewCode = false
+
+	var body: some View {
+		ScrollView {
+			VStack(spacing: 18) {
+				Text("Pair a parent unit").font(.title2.bold())
+				Text("On the parent unit, open Moonwave, pick Parent unit and tap Scan code.")
+					.multilineTextAlignment(.center)
+					.foregroundColor(.secondary)
+				if let qr = unit.code.qrImage {
+					Image(uiImage: qr)
+						.interpolation(.none)
+						.resizable()
+						.scaledToFit()
+						.padding(18)
+						.background(Color.white, in: RoundedRectangle(cornerRadius: 16))
+						.frame(maxWidth: 320)
+						.accessibilityLabel("Pairing code for \(unit.name)")
+				}
+				Text(unit.name).font(.headline)
+				Text("Whoever scans this code can listen. If it got out, make a new one.")
+					.font(.footnote)
+					.multilineTextAlignment(.center)
+					.foregroundColor(.secondary)
+				HStack(spacing: 12) {
+					Button(copied ? "Copied" : "Copy code") { copy() }
+					Button("New code") { confirmNewCode = true }
+				}
+				.buttonStyle(.bordered)
+				Button("Done") { dismiss() }
+					.buttonStyle(.borderedProminent)
+			}
+			.padding(24)
+			.frame(maxWidth: .infinity)
+		}
+		.confirmationDialog("Make a new code?", isPresented: $confirmNewCode, titleVisibility: .visible) {
+			Button("New code", role: .destructive) {
+				unit.newCode()
+				copied = false
+			}
+		} message: {
+			Text("Parent units paired with the current code can't connect until they scan the new one.")
+		}
+	}
+
+	/// For a parent unit without a camera, through Universal Clipboard. Gone again after two minutes.
+	private func copy() {
+		UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: unit.code.text]],
+		                              options: [.expirationDate: Date().addingTimeInterval(120)])
+		copied = true
 	}
 }
 

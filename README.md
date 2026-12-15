@@ -15,9 +15,14 @@ Child unit (iPad or a spare iPhone):
 - Sends its battery level and charging state.
 - Plays a parent's voice through its speaker while they hold Talk, and shows "Parent is talking".
 - To leave child mode you hold "Hold to stop" for 2 s, so a toddler can't end it with a tap.
+- Shows its pairing code (a QR code) until the first parent unit has connected, and again under
+  **Pair a parent unit**. **New code** there unpairs every parent unit.
 
 Parent unit (iPhone):
-- Finds the child unit by itself (Bonjour) and reconnects by itself.
+- Pairs once by scanning the child unit's code, or by pasting it (Copy code on the child unit,
+  Universal Clipboard) on a Mac or iPad without a usable camera. It can pair with several child units
+  and switch between them in the ⋯ menu.
+- Then finds the child unit by itself (Bonjour) and reconnects by itself.
 - **Always on**: you hear the room all the time. **Only on noise**: silent until the room gets louder
   than the white mark, then the sound stays on for 15 s after the last loud moment.
 - Noise events: three loud chunks within 1.5 s vibrate the phone, log the time, and post a notification
@@ -36,8 +41,9 @@ Parent unit (iPhone):
 
 ## Using it
 
-1. iPad: open Babyphone, pick **Child unit**, allow microphone and local network. Plug it in. It runs all night.
-2. iPhone: open Babyphone, pick **Parent unit**, allow local network and notifications. It connects within a second or two.
+1. iPad: open Moonwave, pick **Child unit**, allow microphone and local network. Plug it in. It runs all night.
+2. iPhone: open Moonwave, pick **Parent unit**, allow local network and notifications, tap **Scan code** and
+   point the camera at the code on the iPad. It connects within a second or two, and by itself from then on.
 3. With the room quiet, drag the alarm slider so the white mark sits a bit above the meter.
 4. Lock the phone and take it with you. Keep the phone's volume up, since the siren can't be louder than
    the volume you set.
@@ -57,12 +63,12 @@ Tips:
 
 ```
 iPad (child)                                   iPhone (parent)
-NWListener  _babymonitor._tcp  <── Bonjour ──  NWBrowser
-mic ─ AVAudioEngine tap ─ 16 kHz Int16 ──TCP──> AVAudioPlayerNode (gain, mute gate)
-camera ─ JPEG (only on request)  ────────TCP──> Image
-battery, name (JSON)             ────────TCP──> header
-                                 <───────TCP─── {"wantsVideo": true}
-speaker <── 16 kHz Int16         <───────TCP─── mic, only while holding Talk
+NWListener  _moonwave._tcp  <─── Bonjour ───  NWBrowser   (TXT: id, check)
+mic ─ AVAudioEngine tap ─ 16 kHz Int16 ──TLS──> AVAudioPlayerNode (gain, mute gate)
+camera ─ JPEG (only on request)  ────────TLS──> Image
+battery, name (JSON)             ────────TLS──> header
+                                 <───────TLS─── {"wantsVideo": true}
+speaker <── 16 kHz Int16         <───────TLS─── mic, only while holding Talk
 ```
 
 Frames are `type (1 byte) | length (4 bytes BE) | payload`, see `Shared/Wire.swift`. The audio
@@ -77,8 +83,18 @@ format. Any change, such as talk on or off, an interruption or a route change, t
 builds a fresh one. The child unit runs `.playAndRecord` with the speaker on. The parent runs
 `.playback`, the same as before talk-back existed, and switches to `.playAndRecord` only while you hold Talk.
 
-There is no pairing code. Anyone on the same Wi-Fi with this app could listen in. That's fine on the home
-network, but don't use it on a hotel or guest network.
+Pairing (`Shared/Pairing.swift`): on first launch the child unit makes a random id and a random 256-bit
+key and keeps them in the keychain. Its QR code is `moonwave://pair?id=…&k=<key, base64url>&n=<name>`.
+The parent unit stores the codes it scanned in its keychain. Every connection is TLS 1.2 with that key
+as pre-shared key (`TLS_PSK_WITH_AES_128_GCM_SHA256`, Network.framework), so both sides prove they
+have the key, nobody without it can connect, and the stream is encrypted. A Mac build signed only to
+run locally has no keychain access and keeps the keys in its preferences instead.
+
+The child unit advertises its id and a key check value (the first 8 bytes of an HMAC-SHA256 of a
+fixed string under the key) in its Bonjour TXT record. The parent unit only connects to child units
+whose id it knows and whose check matches its key. That check is needed because a TLS handshake that
+fails on a wrong key doesn't come back as an error: the connection stays in `.preparing` and Bonjour
+keeps resolving. When the check doesn't match, the parent unit says the child unit has a new code.
 
 ## Layout
 
@@ -87,8 +103,9 @@ BabyMonitor/
   App/BabyMonitorApp.swift     entry, role picker
   Shared/Wire.swift            framing, messages, PCM helpers
   Shared/AudioIO.swift         the audio engine: mic chunks, playback with jitter cushion, siren
-  Child/                       ChildUnit (server), CameraCapture, ChildView
-  Parent/                      ParentUnit (client, alarms, talk), ParentView
+  Shared/Pairing.swift         pairing code, QR image, key check value, keychain
+  Child/                       ChildUnit (server), CameraCapture, ChildView, pairing sheet
+  Parent/                      ParentUnit (client, alarms, talk), ParentView, QRScanner
   Assets.xcassets              icon, drawn by make-icon.swift
 project.yml                    xcodegen spec, Info.plist comes from here
 ship.sh                        build + install on the devices and the Mac
@@ -129,26 +146,31 @@ Deployment target is iOS 15, so older iPads work too.
 ### On the Mac
 
 `./ship.sh mac` builds the same app with Mac Catalyst, signs it to run locally (no profile, no
-device registration) and installs it as `/Applications/Babyphone.app`. It refuses while Babyphone
+device registration) and installs it as `/Applications/Moonwave.app`. It refuses while Moonwave
 is running on the Mac, because that copy may be monitoring.
 
-- Either role works. A Mac child unit starts out named "Mac", not "Kids room": parents find their
-  child by name.
+- Either role works. A Mac child unit starts out named "Mac", not "Kids room", so the two don't get
+  mixed up in a parent unit's list.
+- A Mac parent unit pairs by pasting the code the child unit copied. Scanning with the FaceTime camera
+  should work too, but is untested.
 - While a role is open the app keeps the Mac from idle sleep. Closing the lid still sleeps it, and
   a sleeping Mac neither listens nor plays.
 - Vibration and screen dimming do nothing on a Mac.
 
 ## Testing on simulators
 
-An iPad simulator as child and an iPhone simulator as parent work, but they share the Mac's Wi-Fi.
-**A simulator parent connects to the real child phone at home if it's on.** So give the simulator child
-another name, and pin the simulator parent to it. The app's own preferences file wins over a plain
-`defaults write <bundle id>`, so write to the container:
+An iPad simulator as child and an iPhone simulator as parent work. They use the Mac's microphone and
+speakers (or headphones), so a lost connection between them sounds the siren on the Mac. A simulator
+parent only connects to a child unit it has paired with, so the real child phone at home is safe from it.
+
+Simulators have no camera, so Debug builds take the pairing code from the environment. `-role` skips
+the role picker:
 
 ```sh
-xcrun simctl spawn $PAD defaults write com.bersling.babymonitor child.name "Sim room"
-C=$(xcrun simctl get_app_container $PHONE com.bersling.babymonitor data)/Library/Preferences/com.bersling.babymonitor
-xcrun simctl spawn $PHONE defaults write "$C" parent.target "Sim room"
+SIMCTL_CHILD_BABYPHONE_PRINT_CODE=1 xcrun simctl launch $PAD com.bersling.babymonitor -role child
+CODE=$(xcrun simctl spawn $PAD log show --last 2m --style compact \
+  --predicate 'process == "BabyMonitor" AND eventMessage CONTAINS "pairing code"' | grep -o 'moonwave://pair[^ ]*' | tail -1)
+SIMCTL_CHILD_BABYPHONE_PAIR="$CODE" xcrun simctl launch $PHONE com.bersling.babymonitor -role parent
 ```
 
 Simulators can't press a button, so a Debug build holds Talk for 4 s once connected when launched with
@@ -157,4 +179,3 @@ Simulators can't press a button, so a Debug build holds Talk for 4 s once connec
 ## Ideas not built
 
 - Lullaby or white noise played on the child unit.
-- A pairing code, for networks you don't trust.

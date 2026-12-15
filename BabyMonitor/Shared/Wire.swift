@@ -1,13 +1,13 @@
 import Foundation
 import Network
 
-/// What the two units say to each other over one TCP connection.
+/// What the two units say to each other over one TLS connection.
 ///
 /// Every frame is `type (1 byte) | length (4 bytes, big endian) | payload`.
 /// The child streams audio without pause, even silence, so the parent can treat
 /// "no audio for a few seconds" as a dead link.
 enum Wire {
-	static let serviceType = "_babymonitor._tcp"
+	static let serviceType = "_moonwave._tcp"
 	static let sampleRate: Double = 16_000
 	static let maxFrame = 4_000_000
 
@@ -28,9 +28,11 @@ enum Wire {
 		return out
 	}
 
-	/// TCP with keepalive, so a unit that vanishes (battery, out of range) is noticed
-	/// within seconds instead of minutes.
-	static func parameters() -> NWParameters {
+	/// TLS with the child unit's pairing key as pre-shared key: only a parent unit that scanned
+	/// the code can connect, and nobody else on the network can listen. Both sides prove they
+	/// have the key, so there are no certificates. TCP keepalive notices a unit that vanishes
+	/// (battery, out of range) within seconds instead of minutes.
+	static func parameters(key: Data) -> NWParameters {
 		let tcp = NWProtocolTCP.Options()
 		tcp.noDelay = true
 		tcp.enableKeepalive = true
@@ -38,7 +40,14 @@ enum Wire {
 		tcp.keepaliveInterval = 1
 		tcp.keepaliveCount = 3
 		tcp.connectionTimeout = 5
-		return NWParameters(tls: nil, tcp: tcp)
+
+		let tls = NWProtocolTLS.Options()
+		let psk = key.withUnsafeBytes { DispatchData(bytes: $0) }
+		let identity = Data("moonwave".utf8).withUnsafeBytes { DispatchData(bytes: $0) }
+		sec_protocol_options_add_pre_shared_key(tls.securityProtocolOptions, psk as __DispatchData, identity as __DispatchData)
+		sec_protocol_options_append_tls_ciphersuite(tls.securityProtocolOptions,
+		                                            tls_ciphersuite_t(rawValue: UInt16(TLS_PSK_WITH_AES_128_GCM_SHA256))!)
+		return NWParameters(tls: tls, tcp: tcp)
 	}
 
 	/// A human message for Bonjour and socket errors.
