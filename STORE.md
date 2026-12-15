@@ -26,8 +26,8 @@ The GitHub repo becomes public before submission: README is the support page, PR
        API: subtitle, privacy policy URL, categories (Lifestyle, Utilities), age rating.
 3. [x] Pairing and encryption (done 2026-12-15, see below). Tested on two simulators: pair, refuse
        a stale key, new code while connected. Scanning on the real phones worked the first time.
-4. [ ] Install the new build on both phones (done 2026-12-15, paired by scanning) and use it for a
-       night: talk-back, music on the parent, reconnecting. The store build is code the phones have not run yet. The new build uses another
+4. [x] Install the new build on both phones (done 2026-12-15, paired by scanning). The night of use
+       before release is skipped, Daniel's call on 2026-12-15. The store build is code the phones have not run yet. The new build uses another
        Bonjour type (`_moonwave._tcp`) and TLS, so the old and new builds can't see each other:
        install on both phones at once, then scan the code once.
 5. [ ] Screenshots: `store/screenshots/iphone/*.png` at 1320x2868 and `store/screenshots/ipad/*.png`
