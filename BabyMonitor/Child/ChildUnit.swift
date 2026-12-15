@@ -153,7 +153,7 @@ final class ChildUnit: ObservableObject {
 			DispatchQueue.main.async {
 				guard self.running else { return }
 				if wanted && (!self.videoOn || force) {
-					AVCaptureDevice.requestAccess(for: .video) { granted in
+					CameraCapture.requestAccess { granted in
 						DispatchQueue.main.async {
 							guard granted else {
 								self.videoError = "Camera access is off on the child unit"

@@ -85,6 +85,13 @@ final class ParentUnit: ObservableObject {
 	private var retryAt = Date.distantPast
 	private var connectStarted = Date.distantPast
 	private var startedAt = Date()
+	#if DEBUG
+	/// Store screenshots: `SIMCTL_CHILD_BABYPHONE_DEMO=1 xcrun simctl launch …` plays nothing, asks for
+	/// nothing and lists a few noise events from last night.
+	private let demo = ProcessInfo.processInfo.environment["BABYPHONE_DEMO"] != nil
+	#else
+	private let demo = false
+	#endif
 
 	init() {
 		let d = UserDefaults.standard
@@ -107,7 +114,13 @@ final class ParentUnit: ObservableObject {
 		guard !running else { return }
 		running = true
 		startedAt = Date()
-		UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+		if demo {
+			let today = Calendar.current.startOfDay(for: Date())
+			let minutes: [Double] = [312, 227, -2]   // 5:12, 3:47, 23:58
+			events = minutes.map { today.addingTimeInterval($0 * 60) }
+		} else {
+			UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+		}
 		do { try playback.start() } catch { problem = "Audio: \(error.localizedDescription)" }
 		browse()
 		#if DEBUG
@@ -253,7 +266,7 @@ final class ParentUnit: ObservableObject {
 			if !lostAlarm {
 				lostAlarm = true
 				alarmAcknowledged = false
-				playback.setAlarm(true)
+				if !demo { playback.setAlarm(true) }
 				notify("Connection lost", "No sound from \(childName) for \(Int(lostAfter)) seconds.")
 			}
 			if !alarmAcknowledged && now.timeIntervalSince(lastBuzz) > 3 {
@@ -408,7 +421,7 @@ final class ParentUnit: ObservableObject {
 		if lastLoud.count >= loudChunksForEvent { noise(at: now) }
 
 		let audible = mode == .always || now < audibleUntil
-		playback.play(samples, gain: audible ? gain : 0)
+		playback.play(samples, gain: audible && !demo ? gain : 0)
 	}
 
 	private func noise(at now: Date) {

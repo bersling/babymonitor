@@ -12,9 +12,21 @@ final class CameraCapture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 	private let context = CIContext()
 	private let output = AVCaptureVideoDataOutput()
 	private var lastFrame = Date.distantPast
+	private var demoTimer: DispatchSourceTimer?
+
+	/// Calls back on any queue.
+	static func requestAccess(_ done: @escaping (Bool) -> Void) {
+		#if DEBUG
+		if ProcessInfo.processInfo.environment["BABYPHONE_DEMO_PICTURE"] != nil { done(true); return }
+		#endif
+		AVCaptureDevice.requestAccess(for: .video, completionHandler: done)
+	}
 
 	/// Calls back on the main queue with nil on success or a message on failure.
 	func start(front: Bool, done: @escaping (String?) -> Void) {
+		#if DEBUG
+		if startDemo() { done(nil); return }
+		#endif
 		queue.async {
 			let message = self.configure(front: front)
 			if message == nil, !self.session.isRunning { self.session.startRunning() }
@@ -23,8 +35,30 @@ final class CameraCapture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 	}
 
 	func stop() {
-		queue.async { if self.session.isRunning { self.session.stopRunning() } }
+		queue.async {
+			self.demoTimer?.cancel()
+			self.demoTimer = nil
+			if self.session.isRunning { self.session.stopRunning() }
+		}
 	}
+
+	#if DEBUG
+	/// Store screenshots on simulators, which have no camera:
+	/// `SIMCTL_CHILD_BABYPHONE_DEMO_PICTURE=/path/to.jpg xcrun simctl launch …` sends that picture instead.
+	private func startDemo() -> Bool {
+		guard let path = ProcessInfo.processInfo.environment["BABYPHONE_DEMO_PICTURE"],
+		      let jpeg = FileManager.default.contents(atPath: path) else { return false }
+		queue.async {
+			guard self.demoTimer == nil else { return }
+			let timer = DispatchSource.makeTimerSource(queue: self.queue)
+			timer.schedule(deadline: .now(), repeating: 1 / self.framesPerSecond)
+			timer.setEventHandler { self.onJPEG?(jpeg) }
+			timer.resume()
+			self.demoTimer = timer
+		}
+		return true
+	}
+	#endif
 
 	private func configure(front: Bool) -> String? {
 		let position: AVCaptureDevice.Position = front ? .front : .back

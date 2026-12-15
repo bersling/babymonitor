@@ -8,6 +8,8 @@ struct ParentView: View {
 	@State private var scanning = false
 	@State private var pasteProblem: String?
 
+	/// A column this wide on an iPad or a big Mac window, so the controls don't stretch across.
+	private static let maxWidth: CGFloat = 760
 	private var paired: Bool { !unit.pairings.isEmpty }
 	private var refused: Bool { unit.target.map(unit.refused.contains) ?? false }
 
@@ -33,6 +35,8 @@ struct ParentView: View {
 					.onLongPressGesture(minimumDuration: 1) { role = nil }
 			}
 			.padding()
+			.frame(maxWidth: Self.maxWidth)
+			.frame(maxWidth: .infinity)
 		}
 		.safeAreaInset(edge: .bottom) { if paired { talkButton } }
 		.sheet(isPresented: $scanning) { ScanSheet { unit.pair($0) } }
@@ -56,8 +60,10 @@ struct ParentView: View {
 			.opacity(enabled ? 1 : 0.5)
 			.gesture(DragGesture(minimumDistance: 0).updating($holdingTalk) { _, holding, _ in holding = true })
 			.onChange(of: holdingTalk) { $0 ? unit.startTalking() : unit.stopTalking() }
+			.frame(maxWidth: Self.maxWidth - 32)
 			.padding(.horizontal)
 			.padding(.vertical, 8)
+			.frame(maxWidth: .infinity)
 			.background(.bar)
 	}
 
@@ -115,21 +121,20 @@ struct ParentView: View {
 	// MARK: header
 
 	private var header: some View {
-		HStack(alignment: .firstTextBaseline) {
-			VStack(alignment: .leading, spacing: 4) {
+		VStack(alignment: .leading, spacing: 4) {
+			HStack {
 				Text(unit.status?.name ?? unit.current?.name ?? "Moonwave").font(.largeTitle.bold())
-				HStack(spacing: 6) {
-					Circle().fill(linkColor).frame(width: 10, height: 10)
-					Text(linkText).foregroundColor(.secondary)
+				Spacer()
+				if paired { childMenu }
+			}
+			HStack(spacing: 6) {
+				Circle().fill(linkColor).frame(width: 10, height: 10)
+				Text(linkText).foregroundColor(.secondary)
+				Spacer()
+				if let status = unit.status, unit.link == .live, status.battery >= 0 {
+					battery(status)
 				}
 			}
-			Spacer()
-			if let status = unit.status, unit.link == .live, status.battery >= 0 {
-				battery(status)
-			}
-		}
-		.overlay(alignment: .topTrailing) {
-			if paired { childMenu.offset(y: -36) }
 		}
 	}
 

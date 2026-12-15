@@ -30,8 +30,10 @@ The GitHub repo becomes public before submission: README is the support page, PR
        before release is skipped, Daniel's call on 2026-12-15. The store build is code the phones have not run yet. The new build uses another
        Bonjour type (`_moonwave._tcp`) and TLS, so the old and new builds can't see each other:
        install on both phones at once, then scan the code once.
-5. [ ] Screenshots: `store/screenshots/iphone/*.png` at 1320x2868 and `store/screenshots/ipad/*.png`
-       at 2064x2752, from simulators with a demo picture. No photos of real children.
+5. [x] Screenshots (done 2026-12-15): five each in `store/screenshots/iphone` (1320x2868) and
+       `store/screenshots/ipad` (2064x2752): listening with video, the lost-connection alarm, the child
+       unit, the pairing code, the role picker. The camera picture is a rendered teddy bear, no real
+       child. How to redo them: README, "Store screenshots".
 6. [ ] Make the repo public, so that the privacy policy URL works.
 7. [ ] `./release.sh`, wait for processing, then `node asc-store.mjs` with `metadata`, `app-info`,
        `age-rating`, `screenshots`, `review-detail` and `build`.

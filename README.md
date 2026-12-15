@@ -111,6 +111,7 @@ project.yml                    xcodegen spec, Info.plist comes from here
 ship.sh                        build + install on the devices and the Mac
 release.sh                     archive + upload to App Store Connect (STORE.md)
 asc-store.mjs                  App Store listing, screenshots, review notes, submit
+store/                         screenshots, the demo camera picture and its generator
 PRIVACY.md                     privacy policy (the App Store links to it)
 asc-register-device.mjs        register a device UDID on the developer account
 ```
@@ -175,6 +176,22 @@ SIMCTL_CHILD_BABYPHONE_PAIR="$CODE" xcrun simctl launch $PHONE com.bersling.baby
 
 Simulators can't press a button, so a Debug build holds Talk for 4 s once connected when launched with
 `SIMCTL_CHILD_BABYPHONE_TALK_TEST=1 xcrun simctl launch $PHONE com.bersling.babymonitor`.
+
+### Store screenshots
+
+`store/screenshots/` comes from an iPhone 17 Pro Max simulator (1320x2868) and an iPad Pro 13-inch
+simulator (2064x2752), in dark appearance, with the status bar set by
+`xcrun simctl status_bar $SIM override --time 9:41 …`. Two more Debug hooks:
+
+- `SIMCTL_CHILD_BABYPHONE_DEMO_PICTURE=$PWD/store/demo-picture.jpg` on the child unit sends that
+  picture in place of the camera, and doesn't ask for camera access.
+- `SIMCTL_CHILD_BABYPHONE_DEMO=1` on the parent unit plays no sound, not even the siren, doesn't ask
+  for notifications and lists three noise events from last night.
+
+Launch the parent with `-parent.video YES -parent.mode onNoise`, and quit the child unit to get the
+alarm screen. The demo picture is a teddy bear in a crib, rendered by
+`swift store/demo-picture.swift store/demo-picture.jpg`. The screenshots are saved without an alpha
+channel.
 
 ## Ideas not built
 
