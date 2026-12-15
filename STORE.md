@@ -40,8 +40,10 @@ The GitHub repo becomes public before submission: README is the support page, PR
        `age-rating`, `screenshots`, `review-detail` and `build` (done 2026-12-15: build 1 attached,
        ten screenshots processed, content rights declared, release AFTER_APPROVAL). altool warned that
        from April 2027 uploads need the iOS 27 SDK (Xcode 27); build 1 used the iOS 26.5 SDK.
-8. [ ] Ask Daniel, then `node asc-store.mjs submit`. If the API only says "not in valid state",
+8. [x] Ask Daniel, then `node asc-store.mjs submit`. If the API only says "not in valid state",
        press "Add for Review" on the version page in the web UI to see what's missing.
+       (Submitted 2026-12-15, version 1.0 with build 1 now WAITING_FOR_REVIEW. It releases
+       automatically once approved.)
 
 ## Pairing and encryption
 
