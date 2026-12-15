@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Build Babyphone and install it on the parent iPhone and/or the child device. No App Store, no TestFlight.
+# Build Moonwave and install it on the parent iPhone and/or the child device. No App Store, no TestFlight.
 #
 #   ./ship.sh            # both devices
 #   ./ship.sh iphone     # only the parent iPhone
 #   ./ship.sh child      # only the child device (CHILD_UDID in .env: the iPad or a spare iPhone)
 #   ./ship.sh <udid>     # any other paired device
-#   ./ship.sh mac        # this Mac, as /Applications/Babyphone.app (Mac Catalyst)
+#   ./ship.sh mac        # this Mac, as /Applications/Moonwave.app (Mac Catalyst)
 #   ./ship.sh --build    # build only, no device needed
 #
 # Signing: App Store Connect API key (IDs in .env, the .p8 in ~/.appstoreconnect/private_keys/),
@@ -19,9 +19,9 @@ if [ -f .env ]; then set -a; . ./.env; set +a; fi
 # The Mac runs the same app through Mac Catalyst, signed to run locally: no profile, no device
 # registration, no API key.
 if [ "${1:-}" = mac ]; then
-	DEST=${MAC_APP:-/Applications/Babyphone.app}
+	DEST=${MAC_APP:-/Applications/Moonwave.app}
 	if pgrep -f "$DEST/Contents/MacOS/" >/dev/null; then
-		echo "!! Babyphone is running on this Mac and may be monitoring. Quit it first." >&2
+		echo "!! Moonwave is running on this Mac and may be monitoring. Quit it first." >&2
 		exit 1
 	fi
 	xcodegen generate --quiet
@@ -41,7 +41,7 @@ fi
 : "${APPSTORECONNECT_ISSUER_ID:?set it in .env}"
 ASC_KEY=~/.appstoreconnect/private_keys/"AuthKey_${APPSTORECONNECT_KEY_ID}.p8"
 
-IPHONE=${IPHONE_UDID:-}   # iPhone 15 Pro, the parent unit
+IPHONE=${IPHONE_UDID:-}                             # the parent iPhone, set in .env
 CHILD=${CHILD_UDID:-}                               # set in .env once the child device is paired
 PMD=(uvx --quiet --from pymobiledevice3 pymobiledevice3)
 
@@ -54,7 +54,7 @@ case "${1:-all}" in
 	*) targets=("$1") ;;
 esac
 for t in ${targets[@]+"${targets[@]}"}; do
-	[ -n "$t" ] || { echo "CHILD_UDID is not set in .env. Pair the child device first, see README." >&2; exit 1; }
+	[ -n "$t" ] || { echo "IPHONE_UDID or CHILD_UDID is not set in .env. Pair the device first, see README." >&2; exit 1; }
 done
 
 # Wi-Fi discovery flaps, so give each device a few tries before giving up.

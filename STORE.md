@@ -1,0 +1,52 @@
+# App Store release: Moonwave
+
+Decided 2026-12-15: free, worldwide, iPhone and iPad. Apple-silicon Macs and Vision Pro get the
+iPad version through the store, no separate build. App Store name "Moonwave: Wi-Fi Baby Monitor",
+home-screen name "Moonwave", bundle id `com.bersling.babymonitor` (registered 2026-12-15).
+The GitHub repo becomes public before submission: README is the support page, PRIVACY.md the policy.
+
+## Tools
+
+- `asc-store.mjs`: bundle id, listing, screenshots, age rating, review notes, attach build, submit.
+  All listing text lives in it. The review contact comes from `.env`.
+- `release.sh`: archive, export (automatic App Store signing through the API key; the Apple
+  Distribution certificate is already in the login keychain), upload with altool.
+- Proven on red-wedge-timer (`~/IT-Projects/red-wedge-timer/IOS-PORT.md`), which passed review in 2026.
+
+## Steps
+
+1. [ ] **Web UI, Daniel**: App Store Connect > Apps > + > New App: platform iOS, name
+       "Moonwave: Wi-Fi Baby Monitor", language English (U.S.), bundle id com.bersling.babymonitor,
+       SKU moonwave, full access. If the name is taken, try another and change `asc-store.mjs` to match.
+2. [ ] **Web UI, Daniel**: App Privacy > "Data Not Collected", publish. Pricing and Availability >
+       Free, all countries, and leave "available on Mac" and "Apple Vision Pro" on.
+3. [ ] Pairing and encryption (see below). Recommended before release.
+4. [ ] Install the new build on both phones and use it for a night: talk-back, music on the parent,
+       pairing. The store build is code the phones have not run yet.
+5. [ ] Screenshots: `store/screenshots/iphone/*.png` at 1320x2868 and `store/screenshots/ipad/*.png`
+       at 2064x2752, from simulators with a demo picture. No photos of real children.
+6. [ ] Make the repo public, so that the privacy policy URL works.
+7. [ ] `./release.sh`, wait for processing, then `node asc-store.mjs` with `metadata`, `app-info`,
+       `age-rating`, `screenshots`, `review-detail` and `build`.
+8. [ ] Ask Daniel, then `node asc-store.mjs submit`. If the API only says "not in valid state",
+       press "Add for Review" on the version page in the web UI to see what's missing.
+
+## Pairing and encryption (before release)
+
+Right now any device on the same Wi-Fi that runs the app can find a child unit and listen, and
+the stream is plain TCP. That's fine at home, but not on hotel or other shared Wi-Fi, which
+strangers can join. Plan: the child unit shows a QR code with a random 256-bit key. The parent
+scans it once and stores it per child. The connection becomes TLS with that pre-shared key
+(Network.framework, `sec_protocol_options_add_pre_shared_key`). A parent without the key can't
+connect, and nobody else on the network can listen. Update PRIVACY.md afterwards.
+
+## Not copying anyone
+
+The code, icon and sounds are all our own; nothing comes from another app. Keep competitor
+names out of the name, subtitle, keywords, description and the repo (guideline 4.1 and trademarks).
+Generic feature words (listen, talk, video, noise alert) are fine.
+
+## If Apple rejects
+
+Fix it, bump `CURRENT_PROJECT_VERSION` in project.yml, then `./release.sh`, `node asc-store.mjs build`
+and `submit` again.

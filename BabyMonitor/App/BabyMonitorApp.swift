@@ -37,15 +37,15 @@ enum StayAwake {
 	private static var activity: NSObjectProtocol?
 
 	static func set(_ on: Bool) {
-		#if targetEnvironment(macCatalyst)
+		// Also true for the iPhone/iPad build running on an Apple-silicon Mac.
+		guard ProcessInfo.processInfo.isMacCatalystApp else { return }
 		if on, activity == nil {
 			activity = ProcessInfo.processInfo.beginActivity(
-				options: [.userInitiated, .idleSystemSleepDisabled], reason: "Babyphone is monitoring")
+				options: [.userInitiated, .idleSystemSleepDisabled], reason: "Moonwave is monitoring")
 		} else if !on, let current = activity {
 			ProcessInfo.processInfo.endActivity(current)
 			activity = nil
 		}
-		#endif
 	}
 }
 
@@ -57,7 +57,7 @@ struct RolePicker: View {
 		VStack(spacing: 24) {
 			Spacer()
 			Image(systemName: "moon.stars.fill").font(.system(size: 64)).foregroundColor(.indigo)
-			Text("Babyphone").font(.largeTitle.bold())
+			Text("Moonwave").font(.largeTitle.bold())
 			Text("What is this device for?").foregroundColor(.secondary)
 			choice(.child, "Child unit", "Stays in the child's room and listens.", "bed.double.fill", suggested: isPad)
 			choice(.parent, "Parent unit", "Comes with you and plays what the child unit hears.", "ear.fill", suggested: !isPad)

@@ -57,7 +57,7 @@ struct ParentView: View {
 	private var header: some View {
 		HStack(alignment: .firstTextBaseline) {
 			VStack(alignment: .leading, spacing: 4) {
-				Text(unit.status?.name ?? "Babyphone").font(.largeTitle.bold())
+				Text(unit.status?.name ?? "Moonwave").font(.largeTitle.bold())
 				HStack(spacing: 6) {
 					Circle().fill(linkColor).frame(width: 10, height: 10)
 					Text(linkText).foregroundColor(.secondary)
@@ -106,7 +106,7 @@ struct ParentView: View {
 	private var lostBanner: some View {
 		VStack(spacing: 10) {
 			Label("No sound from the child unit", systemImage: "exclamationmark.triangle.fill").font(.headline)
-			Text("Is the iPad still on, and are you still on the Wi-Fi? It reconnects on its own.")
+			Text("Is the child unit still on, and are you on the same Wi-Fi? It reconnects on its own.")
 				.font(.callout).multilineTextAlignment(.center)
 			Button("Silence alarm") { unit.acknowledgeAlarm() }
 				.buttonStyle(.borderedProminent).tint(.white).foregroundColor(.red)

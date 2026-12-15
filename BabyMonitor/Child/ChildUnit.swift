@@ -31,11 +31,7 @@ final class ChildUnit: ObservableObject {
 	private var running = false
 
 	/// Parents find a child by its name, so a Mac must not show up as a second "Kids room".
-	#if targetEnvironment(macCatalyst)
-	private static let defaultName = "Mac"
-	#else
-	private static let defaultName = "Kids room"
-	#endif
+	private static let defaultName = ProcessInfo.processInfo.isMacCatalystApp ? "Mac" : "Kids room"
 
 	init() {
 		name = UserDefaults.standard.string(forKey: "child.name") ?? Self.defaultName
@@ -57,7 +53,7 @@ final class ChildUnit: ObservableObject {
 		AVAudioSession.sharedInstance().requestRecordPermission { granted in
 			DispatchQueue.main.async {
 				guard self.running else { return }
-				if !granted { self.problem = "Microphone access is off. Turn it on in Settings > Babyphone."; return }
+				if !granted { self.problem = "Microphone access is off. Turn it on in Settings > Moonwave."; return }
 				self.startMic()
 			}
 		}

@@ -1,8 +1,10 @@
-# Babyphone
+# Moonwave: Wi-Fi Baby Monitor
 
-A baby monitor for two of our own devices on the home Wi-Fi. The iPad (or a spare iPhone) stays in the
-child's room as the **child unit**, the iPhone comes along as the **parent unit**. It's one app, and each device picks its
-role on first launch.
+A baby monitor made of two iPhones or iPads on the same Wi-Fi. One stays in the child's room as the
+**child unit**, the other comes along as the **parent unit**. It's one app, and each device picks its
+role on first launch. No account, no cloud, no server: the two devices talk to each other directly.
+
+Privacy policy: [PRIVACY.md](PRIVACY.md). Questions and problems: open an issue on this repository.
 
 ## What it does
 
@@ -90,6 +92,9 @@ BabyMonitor/
   Assets.xcassets              icon, drawn by make-icon.swift
 project.yml                    xcodegen spec, Info.plist comes from here
 ship.sh                        build + install on the devices and the Mac
+release.sh                     archive + upload to App Store Connect (STORE.md)
+asc-store.mjs                  App Store listing, screenshots, review notes, submit
+PRIVACY.md                     privacy policy (the App Store links to it)
 asc-register-device.mjs        register a device UDID on the developer account
 ```
 

@@ -130,7 +130,7 @@ final class ParentUnit: ObservableObject {
 				// the button has usually been let go.
 				guard self.wantsTalk, !self.talking, let conn = self.conn else { return }
 				guard granted else {
-					self.problem = "Microphone access is off. Turn it on in Settings > Babyphone to talk."
+					self.problem = "Microphone access is off. Turn it on in Settings > Moonwave to talk."
 					return
 				}
 				self.playback.onChunk = { pcm in

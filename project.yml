@@ -24,7 +24,8 @@ targets:
     info:
       path: Info.plist
       properties:
-        CFBundleDisplayName: Babyphone
+        CFBundleDisplayName: Moonwave
+        ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         UIBackgroundModes: [audio]
         UIRequiresFullScreen: true

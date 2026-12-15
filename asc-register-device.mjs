@@ -12,7 +12,8 @@ import { homedir } from 'node:os';
 
 try { process.loadEnvFile(new URL(".env", import.meta.url)); } catch {}
 
-const UDID = process.argv[2] ?? '';
+const UDID = process.argv[2];
+if (!UDID) { console.error('usage: node asc-register-device.mjs <udid> [name]'); process.exit(2); }
 const NAME = process.argv[3] ?? 'iPhone 15 Pro';
 const API = 'https://api.appstoreconnect.apple.com/v1';
 
