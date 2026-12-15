@@ -160,11 +160,21 @@ async function status() {
 	console.log('app       :', app.attributes.name, '| id', app.id);
 	const versions = await call('GET', `/apps/${app.id}/appStoreVersions?limit=5`);
 	for (const v of versions.data) {
-		console.log('version   :', v.attributes.platform, v.attributes.versionString, '|', v.attributes.appStoreState);
+		console.log('version   :', v.attributes.platform, v.attributes.versionString, '|', v.attributes.appStoreState,
+			'| release', v.attributes.releaseType ?? '?');
 	}
 	const builds = await call('GET', `/builds?filter[app]=${app.id}&sort=-uploadedDate&limit=5`);
 	for (const b of builds.data) console.log('build     :', b.attributes.version, '|', b.attributes.processingState);
 	if (builds.data.length === 0) console.log('build     : none yet');
+	const v = versions.data.find((x) => x.attributes.versionString === VERSION);
+	if (!v) return;
+	const sets = await call('GET', `/appStoreVersionLocalizations/${(await localisation(v.id)).id}/appScreenshotSets?limit=20`);
+	for (const set of sets.data) {
+		const shots = await call('GET', `/appScreenshotSets/${set.id}/appScreenshots?limit=20`);
+		const states = shots.data.map((s) => s.attributes.assetDeliveryState?.state ?? '?');
+		const count = Object.entries(Object.groupBy(states, (x) => x)).map(([k, l]) => `${l.length} ${k}`).join(', ');
+		console.log('screenshots:', set.attributes.screenshotDisplayType, '|', count || 'none');
+	}
 }
 
 async function bundleId() {
@@ -218,7 +228,12 @@ async function appInfoCommand() {
 			},
 		},
 	});
-	console.log('wrote subtitle, privacy policy URL, categories');
+	// Code, icon, sounds and the screenshots' demo picture are all made for this app.
+	const app = await appId();
+	await call('PATCH', `/apps/${app}`, {
+		data: { type: 'apps', id: app, attributes: { contentRightsDeclaration: 'DOES_NOT_USE_THIRD_PARTY_CONTENT' } },
+	});
+	console.log('wrote subtitle, privacy policy URL, categories, content rights');
 }
 
 async function ageRating() {

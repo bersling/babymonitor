@@ -34,9 +34,12 @@ The GitHub repo becomes public before submission: README is the support page, PR
        `store/screenshots/ipad` (2064x2752): listening with video, the lost-connection alarm, the child
        unit, the pairing code, the role picker. The camera picture is a rendered teddy bear, no real
        child. How to redo them: README, "Store screenshots".
-6. [ ] Make the repo public, so that the privacy policy URL works.
-7. [ ] `./release.sh`, wait for processing, then `node asc-store.mjs` with `metadata`, `app-info`,
-       `age-rating`, `screenshots`, `review-detail` and `build`.
+6. [x] Make the repo public, so that the privacy policy URL works (done 2026-12-15). The history was
+       rewritten first to drop an iPhone UDID from old versions of ship.sh and asc-register-device.mjs.
+7. [x] `./release.sh`, wait for processing, then `node asc-store.mjs` with `metadata`, `app-info`,
+       `age-rating`, `screenshots`, `review-detail` and `build` (done 2026-12-15: build 1 attached,
+       ten screenshots processed, content rights declared, release AFTER_APPROVAL). altool warned that
+       from April 2027 uploads need the iOS 27 SDK (Xcode 27); build 1 used the iOS 26.5 SDK.
 8. [ ] Ask Daniel, then `node asc-store.mjs submit`. If the API only says "not in valid state",
        press "Add for Review" on the version page in the web UI to see what's missing.
 
