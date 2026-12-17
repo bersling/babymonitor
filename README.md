@@ -33,6 +33,8 @@ Parent unit (iPhone):
   plays silence, because that is what keeps iOS from suspending the app.
 - Video on or off, with a rotate button. Video pauses while the phone is locked.
 - Volume boost (0.5× to 12×) and the alarm threshold are sliders; the meter shows where the threshold is.
+- Close to the child unit it turns itself down, so the two don't howl, and says so on the screen. Back
+  in another room your volume comes back within about 15 seconds.
 - **Hold to talk** (bottom of the screen): your voice comes out of the child unit's speaker. It's half
   duplex like a walkie-talkie. While you talk, and for 1.5 s after, the child's sound is muted on the phone
   and doesn't count as noise, because the child unit's mic hears your voice from its own speaker.
@@ -83,6 +85,25 @@ format. Any change, such as talk on or off, an interruption or a route change, t
 builds a fresh one. The child unit runs `.playAndRecord` with the speaker on. The parent runs
 `.playback`, the same as before talk-back existed, and switches to `.playAndRecord` only while you hold Talk.
 
+Howling (`Shared/FeedbackGuard.swift`): with both units in one room, the parent unit's speaker reaches
+the child unit's microphone and the sound goes around, louder each time. While you hold Talk the same happens
+the other way round. iOS echo cancellation doesn't help, because it only removes what the same device
+plays. So each unit looks for its own last 1.5 s of output in the incoming sound (cross-correlation,
+every 85 ms), works out how much of it comes back, and caps its volume so that each round is 12 dB
+quieter. The cap goes up by 2 dB a second once nothing comes back. Three details matter:
+
+- The output is shifted up by 8 Hz. Without that, anything that repeats in the room (a fan, a music box, a
+  heartbeat app) looks like the unit's own output, and the child would get quieter for no reason.
+- It also compares at walking speeds, because walking in with the phone in your hand changes the pitch
+  of the echo.
+- It needs three matches in a row, so a howl lasts about half a second before it's caught. In a room that
+  repeats itself it needs five, and the volume comes back more slowly (under a minute).
+
+`tests/feedback/run.sh` runs the guard on the Mac in a simulated room: crying, speech, hum, music and
+noise, with the units apart, close and walking in. Run it after any change to the guard, with a few
+different `SEED=1`, `SEED=2`, … and once with `--long`. With the units apart nothing may get quieter,
+since that could hide a crying child.
+
 Pairing (`Shared/Pairing.swift`): on first launch the child unit makes a random id and a random 256-bit
 key and keeps them in the keychain. Its QR code is `moonwave://pair?id=…&k=<key, base64url>&n=<name>`.
 The parent unit stores the codes it scanned in its keychain. Every connection is TLS 1.2 with that key
@@ -103,6 +124,7 @@ BabyMonitor/
   App/BabyMonitorApp.swift     entry, role picker
   Shared/Wire.swift            framing, messages, PCM helpers
   Shared/AudioIO.swift         the audio engine: mic chunks, playback with jitter cushion, siren
+  Shared/FeedbackGuard.swift   keeps two units in one room from howling
   Shared/Pairing.swift         pairing code, QR image, key check value, keychain
   Child/                       ChildUnit (server), CameraCapture, ChildView, pairing sheet
   Parent/                      ParentUnit (client, alarms, talk), ParentView, QRScanner
@@ -111,6 +133,7 @@ project.yml                    xcodegen spec, Info.plist comes from here
 ship.sh                        build + install on the devices and the Mac
 release.sh                     archive + upload to App Store Connect (STORE.md)
 asc-store.mjs                  App Store listing, screenshots, review notes, submit
+tests/feedback/                the howling test: a simulated room, runs on the Mac
 store/                         screenshots, the demo camera picture and its generator
 PRIVACY.md                     privacy policy (the App Store links to it)
 asc-register-device.mjs        register a device UDID on the developer account

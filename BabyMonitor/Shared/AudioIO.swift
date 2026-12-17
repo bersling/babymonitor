@@ -22,6 +22,8 @@ final class AudioIO {
 	private let duckOthersWhenCapturing: Bool
 	private(set) var alarming = false
 	var isRunning: Bool { engine.isRunning }
+	/// The highest gain that doesn't howl right now; infinite while the other unit is out of earshot.
+	var safeGain: Float { feedback.limit }
 
 	private var engine = AVAudioEngine()
 	private var voice = AVAudioPlayerNode()
@@ -35,6 +37,8 @@ final class AudioIO {
 	private let lock = NSLock()
 	private var queued = 0   // frames scheduled on `voice` but not played yet; under `lock`
 	private var observers: [NSObjectProtocol] = []
+	private let feedback = FeedbackGuard()
+	private var lastPlay = Date.distantPast
 
 	/// Wi-Fi delivers in bursts. After running dry, wait this long before playing again.
 	private let cushion = 0.2
@@ -160,17 +164,22 @@ final class AudioIO {
 
 	// MARK: playback
 
-	/// `gain` 0 plays silence in place of the chunk, which keeps the timing intact.
+	/// `gain` 0 plays silence in place of the chunk, which keeps the timing intact. Close to the other
+	/// unit it plays more quietly than asked, see `FeedbackGuard`.
 	func play(_ samples: [Int16], gain: Float) {
 		guard engine.isRunning, !samples.isEmpty,
 		      let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)),
 		      let out = buffer.floatChannelData?[0] else { return }
 		buffer.frameLength = AVAudioFrameCount(samples.count)
-		let scale = gain / 32768
-		for i in 0..<samples.count { out[i] = max(-1, min(1, Float(samples[i]) * scale)) }
 
 		lock.lock(); let backlog = queued; lock.unlock()
-		if Double(backlog) > maxDelay * format.sampleRate { return }
+		let late = Double(backlog) > maxDelay * format.sampleRate
+		let now = Date(), pause = now.timeIntervalSince(lastPlay)
+		if pause > 1 { feedback.rest(pause) }
+		lastPlay = now
+		let sound = feedback.process(samples, gain: late ? 0 : gain)
+		if late { return }
+		out.update(from: sound, count: sound.count)
 		if backlog == 0, let silence = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(cushion * format.sampleRate)) {
 			silence.frameLength = silence.frameCapacity
 			silence.floatChannelData?[0].update(repeating: 0, count: Int(silence.frameLength))

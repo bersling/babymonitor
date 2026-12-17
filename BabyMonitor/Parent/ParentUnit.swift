@@ -30,6 +30,8 @@ final class ParentUnit: ObservableObject {
 	@Published private(set) var audibleUntil = Date.distantPast
 	@Published private(set) var problem: String?
 	@Published private(set) var talking = false
+	/// The child unit hears this one, so the sound is turned down to keep it from howling.
+	@Published private(set) var tooClose = false
 
 	@Published var mode: Mode { didSet { save(mode.rawValue, "mode") } }
 	@Published var gain: Float { didSet { save(gain, "gain") } }
@@ -422,6 +424,8 @@ final class ParentUnit: ObservableObject {
 
 		let audible = mode == .always || now < audibleUntil
 		playback.play(samples, gain: audible && !demo ? gain : 0)
+		let close = playback.safeGain < gain * (tooClose ? 0.9 : 0.5)
+		if close != tooClose { tooClose = close }
 	}
 
 	private func noise(at now: Date) {

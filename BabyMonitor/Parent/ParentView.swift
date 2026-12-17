@@ -242,6 +242,10 @@ struct ParentView: View {
 				LevelBar(level: unit.link == .live ? unit.level : -90, threshold: unit.threshold)
 					.frame(height: 16)
 			}
+			if unit.tooClose && audible && unit.link == .live {
+				Text("The child unit is close, so the sound is turned down.")
+					.font(.caption).foregroundColor(.secondary)
+			}
 			Picker("Listen", selection: $unit.mode) {
 				Text("Always on").tag(ParentUnit.Mode.always)
 				Text("Only on noise").tag(ParentUnit.Mode.onNoise)

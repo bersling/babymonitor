@@ -13,6 +13,10 @@ settings:
     TARGETED_DEVICE_FAMILY: "1,2"
     ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     SUPPORTS_MACCATALYST: YES
+  configs:
+    Debug:
+      # The phones at home run Debug builds (ship.sh), and unoptimised the FeedbackGuard takes 50x the CPU.
+      SWIFT_OPTIMIZATION_LEVEL: "-O"
 targets:
   BabyMonitor:
     type: application
