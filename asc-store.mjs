@@ -3,12 +3,12 @@
 //
 //   node asc-store.mjs status          # bundle id, app record, versions, builds
 //   node asc-store.mjs bundle-id       # register com.bersling.babymonitor (before creating the app record)
-//   node asc-store.mjs metadata        # description, keywords, promo text, support URL, copyright
+//   node asc-store.mjs metadata        # description, what's new, keywords, promo text, support URL, copyright
 //   node asc-store.mjs app-info        # subtitle, privacy policy URL, categories
 //   node asc-store.mjs age-rating      # the questionnaire, all "none"
 //   node asc-store.mjs screenshots     # store/screenshots/{iphone,ipad}/*.png
 //   node asc-store.mjs review-detail   # contact (from .env) and notes for App Review
-//   node asc-store.mjs build           # attach the newest processed build to the version
+//   node asc-store.mjs build           # attach the newest processed build of this version
 //   node asc-store.mjs submit          # send the version to review
 //
 // The app record itself, App Privacy, and Pricing and Availability only exist in the web UI.
@@ -24,7 +24,8 @@ try { process.loadEnvFile(new URL('.env', import.meta.url)); } catch {}
 
 const API = 'https://api.appstoreconnect.apple.com/v1';
 const BUNDLE_ID = 'com.bersling.babymonitor';
-const VERSION = '1.0';
+// The version being released is the one in project.yml.
+const VERSION = (await readFile(new URL('project.yml', import.meta.url), 'utf8')).match(/MARKETING_VERSION: "(.+)"/)[1];
 const LOCALE = 'en-US';
 const PRIVACY_POLICY_URL = 'https://github.com/bersling/babymonitor/blob/main/PRIVACY.md';
 
@@ -45,6 +46,9 @@ const LISTING = {
 Getting started: install Moonwave on both devices and join the same Wi-Fi. Choose "Child unit" on one and "Parent unit" on the other. The child unit shows a code; scan it once with the parent unit. After that they find each other by themselves.
 
 Moonwave is a convenience, not a medical device or a safety device. It does not replace looking after your child. Keep the child unit plugged in and out of the child's reach.`,
+	// Of the current version; the App Store shows it on the update.
+	whatsNew: `• No more howling when the two devices are close together. The sound is turned down while they are in the same room, and your volume comes back when you leave it.
+• The same goes for Hold to talk.`,
 	keywords: 'babyphone,baby,monitor,wifi,wlan,audio,video,camera,crying,sleep,toddler,nursery,intercom,parents',
 	promotionalText: 'Two phones, one Wi-Fi, no account: hear the nursery from anywhere in the house and talk back.',
 	supportUrl: 'https://github.com/bersling/babymonitor',
@@ -60,6 +64,8 @@ const REVIEW_NOTES = `Moonwave needs two devices (iPhone or iPad, any mix) on th
 3. On device B, turn "Video" on to see device A's camera, and hold the button at the bottom ("Hold to talk") to speak through device A.
 4. Lock device B: the sound keeps playing. That is what the audio background mode is for.
 5. Quit the app on device A: after about 10 seconds device B sounds a connection-lost alarm.
+
+With both devices next to each other the sound is quieter on purpose, so that speaker and microphone don't howl. Device B then says "The child unit is close, so the sound is turned down." In another room it plays at full volume.
 
 The connection is TLS with the key from the pairing code, so a device that hasn't scanned the code can't connect. "Pair a parent unit" on device A shows the code again; "New code" there unpairs all parent units.
 
@@ -195,6 +201,7 @@ async function metadata() {
 			id: l.id,
 			attributes: {
 				description: LISTING.description,
+				whatsNew: LISTING.whatsNew,
 				keywords: LISTING.keywords,
 				promotionalText: LISTING.promotionalText,
 				supportUrl: LISTING.supportUrl,
@@ -202,9 +209,9 @@ async function metadata() {
 		},
 	});
 	await call('PATCH', `/appStoreVersions/${v.id}`, {
-		data: { type: 'appStoreVersions', id: v.id, attributes: { copyright: LISTING.copyright } },
+		data: { type: 'appStoreVersions', id: v.id, attributes: { copyright: LISTING.copyright, releaseType: 'AFTER_APPROVAL' } },
 	});
-	console.log('wrote description, keywords, promo text, support URL, copyright');
+	console.log('wrote description, what\'s new, keywords, promo text, support URL, copyright');
 }
 
 async function appInfoCommand() {
@@ -336,7 +343,7 @@ async function reviewDetail() {
 
 async function attachBuild() {
 	const v = await version();
-	const builds = await call('GET', `/builds?filter[app]=${await appId()}&sort=-uploadedDate&limit=10`);
+	const builds = await call('GET', `/builds?filter[app]=${await appId()}&filter[preReleaseVersion.version]=${VERSION}&sort=-uploadedDate&limit=10`);
 	const ready = builds.data.find((b) => b.attributes.processingState === 'VALID');
 	if (!ready) { console.log('no processed build yet; wait and try again'); return; }
 	await call('PATCH', `/appStoreVersions/${v.id}/relationships/build`, { data: { type: 'builds', id: ready.id } });

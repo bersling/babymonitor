@@ -44,6 +44,20 @@ The GitHub repo becomes public before submission: README is the support page, PR
        press "Add for Review" on the version page in the web UI to see what's missing.
        (Submitted 2026-12-15 with build 1, approved and live by 2026-12-17.)
 
+## Updates
+
+1. Bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `project.yml`, and write `whatsNew` in
+   `asc-store.mjs`.
+2. `./release.sh`, and wait until `node asc-store.mjs status` shows the new build as VALID.
+3. `node asc-store.mjs` with `metadata` (creates the version), `review-detail` and `build`. The
+   screenshots carry over from the last version; run `screenshots` only when they change.
+4. Ask Daniel, then `node asc-store.mjs submit`.
+
+| Version | Build | Submitted | What changed |
+|---|---|---|---|
+| 1.0 | 1 | 2026-12-15 | first release |
+| 1.0.1 | 2 | 2026-12-17 | no more howling with both units in one room |
+
 ## Pairing and encryption
 
 Built 2026-12-15, details in the README under "How it works". The child unit shows a QR code with a
