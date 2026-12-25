@@ -38,7 +38,7 @@ struct ParentView: View {
 			.frame(maxWidth: Self.maxWidth)
 			.frame(maxWidth: .infinity)
 		}
-		.safeAreaInset(edge: .bottom) { if paired { talkButton } }
+		.safeAreaInset(edge: .bottom) { if paired { talkBar } }
 		.sheet(isPresented: $scanning) { ScanSheet { unit.pair($0) } }
 		.onAppear { unit.start() }
 		.onDisappear { unit.stop() }
@@ -46,6 +46,36 @@ struct ParentView: View {
 	}
 
 	// MARK: talk
+
+	private var talkBar: some View {
+		VStack(spacing: 8) {
+			if let volume = childVolume, volume < ParentUnit.quietVolume { quietHint(volume) }
+			talkButton
+		}
+		.frame(maxWidth: Self.maxWidth - 32)
+		.padding(.horizontal)
+		.padding(.vertical, 8)
+		.frame(maxWidth: .infinity)
+		.background(.bar)
+	}
+
+	private var childVolume: Float? { unit.link == .live ? unit.childVolume : nil }
+
+	/// You can't tell from here that nobody hears you, so say it next to the button.
+	private func quietHint(_ volume: Float) -> some View {
+		HStack {
+			Label(volume < 0.01 ? "The child unit's volume is off, so you won't be heard." : "The child unit's volume is low.",
+			      systemImage: volume < 0.01 ? "speaker.slash.fill" : "speaker.fill")
+				.font(.callout)
+				.foregroundColor(.orange)
+			Spacer()
+			if unit.volumeStuck {
+				Text("Use its buttons").font(.callout).foregroundColor(.secondary)
+			} else {
+				Button("Turn up") { unit.setChildVolume(0.5) }.buttonStyle(.bordered)
+			}
+		}
+	}
 
 	/// Hold to talk, let go to stop. A @GestureState resets by itself when the
 	/// gesture is cancelled, so the microphone can't get stuck on.
@@ -60,11 +90,6 @@ struct ParentView: View {
 			.opacity(enabled ? 1 : 0.5)
 			.gesture(DragGesture(minimumDistance: 0).updating($holdingTalk) { _, holding, _ in holding = true })
 			.onChange(of: holdingTalk) { $0 ? unit.startTalking() : unit.stopTalking() }
-			.frame(maxWidth: Self.maxWidth - 32)
-			.padding(.horizontal)
-			.padding(.vertical, 8)
-			.frame(maxWidth: .infinity)
-			.background(.bar)
 	}
 
 	// MARK: pairing
@@ -258,12 +283,13 @@ struct ParentView: View {
 
 	private var settings: some View {
 		VStack(alignment: .leading, spacing: 6) {
-			Text("Volume").font(.subheadline.weight(.semibold))
+			Text("Volume here").font(.subheadline.weight(.semibold))
 			HStack {
 				Image(systemName: "speaker.fill").foregroundColor(.secondary)
 				Slider(value: $unit.gain, in: 0.5...12)
 				Image(systemName: "speaker.wave.3.fill").foregroundColor(.secondary)
 			}
+			if let volume = childVolume { childVolumeSlider(volume) }
 			Text("Noise alarm at the white mark, now \(Int(unit.threshold)) dB")
 				.font(.subheadline.weight(.semibold))
 				.padding(.top, 8)
@@ -276,6 +302,31 @@ struct ParentView: View {
 				.font(.caption).foregroundColor(.secondary)
 		}
 		.card()
+	}
+
+	/// Shows what the child unit reports, so also when someone uses its buttons.
+	@ViewBuilder private func childVolumeSlider(_ volume: Float) -> some View {
+		let step: Float = 0.05
+		let shown = (volume / step).rounded() * step
+		Text("Volume on the child unit, now \(Int((volume * 100).rounded())) %")
+			.font(.subheadline.weight(.semibold))
+			.padding(.top, 8)
+		HStack {
+			Image(systemName: "speaker.fill").foregroundColor(.secondary)
+			Slider(value: Binding(get: { shown }, set: { value in
+				let new = (value / step).rounded() * step
+				if new != shown { unit.setChildVolume(new) }
+			}), in: 0...1)
+			.accessibilityLabel("Volume on the child unit")
+			Image(systemName: "speaker.wave.3.fill").foregroundColor(.secondary)
+		}
+		if unit.volumeStuck {
+			Text("The child unit didn't change its volume. Use the buttons on the device.")
+				.font(.caption).foregroundColor(.orange)
+		} else {
+			Text("How loud your voice is there when you talk.")
+				.font(.caption).foregroundColor(.secondary)
+		}
 	}
 
 	// MARK: events

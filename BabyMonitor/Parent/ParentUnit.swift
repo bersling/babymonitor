@@ -32,6 +32,10 @@ final class ParentUnit: ObservableObject {
 	@Published private(set) var talking = false
 	/// The child unit hears this one, so the sound is turned down to keep it from howling.
 	@Published private(set) var tooClose = false
+	/// The child unit's volume that you just set, until it had time to report back.
+	@Published private(set) var askedVolume: Float?
+	/// It reported back, and its volume isn't what you set.
+	@Published private(set) var volumeStuck = false
 
 	@Published var mode: Mode { didSet { save(mode.rawValue, "mode") } }
 	@Published var gain: Float { didSet { save(gain, "gain") } }
@@ -48,6 +52,8 @@ final class ParentUnit: ObservableObject {
 	@Published private(set) var target: String? { didSet { save(target, "child") } }
 
 	var current: PairingCode? { pairings.first { $0.id == target } }
+	/// How loud your voice is on the child unit, 0...1. nil when it doesn't say, up to version 1.0.1.
+	var childVolume: Float? { askedVolume ?? status?.volume }
 	var childName: String { status?.name ?? current?.name ?? "the child unit" }
 	/// Child units on the network that this unit isn't paired with.
 	var strangers: [Found] { found.filter { child in !pairings.contains { $0.id == child.id } } }
@@ -68,11 +74,14 @@ final class ParentUnit: ObservableObject {
 	/// After you let go of Talk, the child's microphone still hears the end of your
 	/// voice through the speaker. Muted and ignored for this long.
 	let talkTail: TimeInterval = 1.5
+	/// Below this volume of the child unit a voice is easily missed there.
+	static let quietVolume: Float = 0.25
 
 	private let net = DispatchQueue(label: "babymonitor.parent.net")
 	private let playback = AudioIO(capture: false, duckOthersWhenCapturing: true)
 	private var wantsTalk = false
 	private var talkEnded = Date.distantPast
+	private var volumeAskedAt = Date.distantPast
 	private var browser: NWBrowser?
 	private var conn: NWConnection?
 	private var timer: Timer?
@@ -187,7 +196,25 @@ final class ParentUnit: ObservableObject {
 		}
 	}
 
+	func setChildVolume(_ volume: Float) {
+		guard link == .live else { return }
+		askedVolume = volume
+		volumeAskedAt = Date()
+		volumeStuck = false
+		sendCommand(volume: volume)
+	}
+
 	#if DEBUG
+	/// `SIMCTL_CHILD_BABYPHONE_VOLUME_TEST=0.6 xcrun simctl launch …` sets the child unit's volume once,
+	/// 15 s after connecting, for simulators, where nobody can drag the slider.
+	private lazy var volumeTest = ProcessInfo.processInfo.environment["BABYPHONE_VOLUME_TEST"].flatMap(Float.init)
+
+	private func runVolumeTestIfAsked() {
+		guard let volume = volumeTest else { return }
+		volumeTest = nil
+		DispatchQueue.main.asyncAfter(deadline: .now() + 15) { self.setChildVolume(volume) }
+	}
+
 	private var talkTestDone = false
 
 	/// `SIMCTL_CHILD_BABYPHONE_TALK_TEST=1 xcrun simctl launch …` holds Talk for 4 s once
@@ -253,6 +280,10 @@ final class ParentUnit: ObservableObject {
 		guard running else { return }
 		let now = Date()
 		if !playback.isRunning { playback.restart() }
+		if let asked = askedVolume, now.timeIntervalSince(volumeAskedAt) > 3 {
+			volumeStuck = abs((status?.volume ?? asked) - asked) > 0.1
+			askedVolume = nil
+		}
 
 		let silentFor = now.timeIntervalSince(lastAudio)
 		if conn != nil && link == .live && silentFor > 4 {
@@ -363,13 +394,15 @@ final class ParentUnit: ObservableObject {
 		conn?.cancel()
 		conn = nil
 		frame = nil
+		askedVolume = nil
+		volumeStuck = false
 		if link == .live || link == .connecting { link = everLive ? .lost : .searching }
 		retryAt = Date().addingTimeInterval(2)
 	}
 
-	private func sendCommand() {
+	private func sendCommand(volume: Float? = nil) {
 		guard let conn = conn,
-		      let body = try? JSONEncoder().encode(ParentCommand(wantsVideo: wantsVideo && foreground)) else { return }
+		      let body = try? JSONEncoder().encode(ParentCommand(wantsVideo: wantsVideo && foreground, volume: volume)) else { return }
 		conn.send(content: Wire.frame(.command, body), completion: .idempotent)
 	}
 
@@ -382,6 +415,7 @@ final class ParentUnit: ObservableObject {
 			if foreground && wantsVideo { frame = UIImage(data: body) }
 		case .status:
 			if let status = try? JSONDecoder().decode(ChildStatus.self, from: body) {
+				if status.volume != self.status?.volume { volumeStuck = false }
 				self.status = status
 				if let i = pairings.firstIndex(where: { $0.id == target }), pairings[i].name != status.name {
 					pairings[i].name = status.name
@@ -400,6 +434,7 @@ final class ParentUnit: ObservableObject {
 			everLive = true
 			#if DEBUG
 			runTalkTestIfAsked()
+			runVolumeTestIfAsked()
 			#endif
 		}
 		if lostAlarm {

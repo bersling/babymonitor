@@ -19,6 +19,7 @@ struct ChildView: View {
 	var body: some View {
 		ZStack {
 			(nightLight ? Color(red: 0.35, green: 0.17, blue: 0.05) : Color.black).ignoresSafeArea()
+			SystemVolumeHost(volume: unit.systemVolume)
 			if !dimmed { controls }
 		}
 		.contentShape(Rectangle())
@@ -60,6 +61,9 @@ struct ChildView: View {
 				Label("Parent is talking", systemImage: "waveform").foregroundColor(.green)
 			}
 			LevelBar(level: unit.level, threshold: nil).frame(width: 280, height: 14)
+			Label(unit.volume < 0.01 ? "Volume is off, you can't be heard here" : "Volume \(Int((unit.volume * 100).rounded())) %",
+			      systemImage: unit.volume < 0.01 ? "speaker.slash.fill" : "speaker.wave.2.fill")
+				.foregroundColor(unit.volume < ParentUnit.quietVolume ? .orange : .secondary)
 			if let problem = unit.problem {
 				Text(problem).foregroundColor(.red).multilineTextAlignment(.center).padding(.horizontal)
 			}

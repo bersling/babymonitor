@@ -1,6 +1,6 @@
 # Privacy Policy: Moonwave
 
-Last updated: 15 December 2026
+Last updated: 25 December 2026
 
 **Moonwave collects nothing.** There is no account, no sign-in, no analytics, no advertising and
 no tracking, and the app has no server. The developer never receives any data from it.
@@ -10,9 +10,10 @@ no tracking, and the app has no server. The developer never receives any data fr
 Moonwave connects your own devices to each other on your local Wi-Fi network:
 
 - The **child unit** sends what its microphone hears to the parent units, and camera pictures
-  while a parent unit has video turned on. It also sends its name, its battery level and whether
-  it is charging.
-- The **parent unit** sends your voice to the child unit while you hold the talk button.
+  while a parent unit has video turned on. It also sends its name, its volume, its battery level
+  and whether it is charging.
+- The **parent unit** sends your voice to the child unit while you hold the talk button, and
+  the volume you set for the child unit.
 
 This traffic goes directly from one of your devices to the other over your network. It does not
 go through the internet or any server. Nothing is recorded: sound and pictures are played or shown

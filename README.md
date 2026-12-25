@@ -12,7 +12,7 @@ Child unit (iPad or a spare iPhone):
 - Streams the microphone without pause (16 kHz mono PCM, ~32 KB/s) to every parent unit that connects.
 - Turns the camera on only while a parent unit has Video on: about 4 JPEGs a second at 640×480, front camera by default.
 - Black screen that dims itself to zero brightness after 30 s; a tap wakes it. Optional warm "night light".
-- Sends its battery level and charging state.
+- Sends its battery level, charging state and volume.
 - Plays a parent's voice through its speaker while they hold Talk, and shows "Parent is talking".
 - To leave child mode you hold "Hold to stop" for 2 s, so a toddler can't end it with a tap.
 - Shows its pairing code (a QR code) until the first parent unit has connected, and again under
@@ -40,6 +40,8 @@ Parent unit (iPhone):
   and doesn't count as noise, because the child unit's mic hears your voice from its own speaker.
   The phone only switches to recording while you hold the button, so the orange mic dot goes away
   when you let go.
+- Shows the child unit's volume, which is how loud your voice is there, and changes it with a slider.
+  When it's off or low, a warning with **Turn up** appears above the talk button.
 
 ## Using it
 
@@ -55,7 +57,8 @@ Tips:
   the side button). That locks the iPad into the app, so a 3-year-old can't leave it.
 - Don't swipe the parent app away in the app switcher. That ends monitoring, and nothing can warn you.
 - A phone call on the iPhone interrupts the audio. The app restarts it once the call ends.
-- Talk-back is only as loud as the child unit's volume, so set that before bedtime.
+- Talk-back is only as loud as the child unit's volume. You can set that from the parent unit. It's the
+  volume of the whole device, so a white noise app there gets louder or quieter with it.
 - Music on the parent phone keeps playing, and the child's sound and the alarm play on top of it.
   While you hold Talk the music gets quieter. "Only on noise" is the mode to use with music.
   A white noise app on the child phone keeps playing too.
@@ -68,8 +71,8 @@ iPad (child)                                   iPhone (parent)
 NWListener  _moonwave._tcp  <─── Bonjour ───  NWBrowser   (TXT: id, check)
 mic ─ AVAudioEngine tap ─ 16 kHz Int16 ──TLS──> AVAudioPlayerNode (gain, mute gate)
 camera ─ JPEG (only on request)  ────────TLS──> Image
-battery, name (JSON)             ────────TLS──> header
-                                 <───────TLS─── {"wantsVideo": true}
+battery, volume, name (JSON)     ────────TLS──> header, volume slider
+                                 <───────TLS─── {"wantsVideo": true, "volume": 0.5}
 speaker <── 16 kHz Int16         <───────TLS─── mic, only while holding Talk
 ```
 
@@ -104,6 +107,15 @@ noise, with the units apart, close and walking in. Run it after any change to th
 different `SEED=1`, `SEED=2`, … and once with `--long`. With the units apart nothing may get quieter,
 since that could hide a crying child.
 
+Child unit's volume (`Child/SystemVolume.swift`): iOS lets an app read the device volume but has no
+official call to set it. The child unit keeps an almost invisible `MPVolumeView` on the screen and moves
+the slider inside it. That isn't documented and could stop working with an iOS update. So the parent unit
+always shows what the child unit reports, and if that isn't what you set after 3 s, it says so. While
+that view is on the screen iOS doesn't show its own volume display, so the child unit's screen shows the
+volume itself. On a Mac `outputVolume` always says 100 %, so there the volume is read from the slider.
+`volume` is optional in both messages, so units on 1.0.1 and later versions still work together, only
+without the slider.
+
 Pairing (`Shared/Pairing.swift`): on first launch the child unit makes a random id and a random 256-bit
 key and keeps them in the keychain. Its QR code is `moonwave://pair?id=…&k=<key, base64url>&n=<name>`.
 The parent unit stores the codes it scanned in its keychain. Every connection is TLS 1.2 with that key
@@ -126,7 +138,7 @@ BabyMonitor/
   Shared/AudioIO.swift         the audio engine: mic chunks, playback with jitter cushion, siren
   Shared/FeedbackGuard.swift   keeps two units in one room from howling
   Shared/Pairing.swift         pairing code, QR image, key check value, keychain
-  Child/                       ChildUnit (server), CameraCapture, ChildView, pairing sheet
+  Child/                       ChildUnit (server), CameraCapture, SystemVolume, ChildView, pairing sheet
   Parent/                      ParentUnit (client, alarms, talk), ParentView, QRScanner
   Assets.xcassets              icon, drawn by make-icon.swift
 project.yml                    xcodegen spec, Info.plist comes from here
@@ -199,6 +211,11 @@ SIMCTL_CHILD_BABYPHONE_PAIR="$CODE" xcrun simctl launch $PHONE com.bersling.baby
 
 Simulators can't press a button, so a Debug build holds Talk for 4 s once connected when launched with
 `SIMCTL_CHILD_BABYPHONE_TALK_TEST=1 xcrun simctl launch $PHONE com.bersling.babymonitor`.
+
+Simulators have no volume slider either, and always report 60 %. `SIMCTL_CHILD_BABYPHONE_VOLUME=0` on the
+child unit starts with a pretend volume that can be changed. Add `SIMCTL_CHILD_BABYPHONE_VOLUME_FIXED=1` for
+one that ignores the parent. `SIMCTL_CHILD_BABYPHONE_VOLUME_TEST=0.6` on the parent unit sets the child
+unit's volume 15 s after connecting. Whether the real volume follows only shows on a real device.
 
 ### Store screenshots
 

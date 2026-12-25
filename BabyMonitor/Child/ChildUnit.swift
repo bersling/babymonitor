@@ -11,6 +11,8 @@ final class ChildUnit: ObservableObject {
 	@Published private(set) var videoOn = false
 	@Published private(set) var problem: String?
 	@Published private(set) var parentTalking = false
+	/// This device's volume, so how loud a parent's voice is here. Parents see it and can change it.
+	@Published private(set) var volume: Float = 0
 	@Published var name: String {
 		didSet {
 			UserDefaults.standard.set(name, forKey: "child.name")
@@ -29,6 +31,7 @@ final class ChildUnit: ObservableObject {
 	private var listener: NWListener?
 	private var peers: [ObjectIdentifier: Peer] = [:]   // net queue only
 	private let audio = AudioIO(capture: true)
+	let systemVolume = SystemVolume()
 	private let talkGain: Float = 2
 	private var lastTalk = Date.distantPast
 	private let camera = CameraCapture()
@@ -52,6 +55,12 @@ final class ChildUnit: ObservableObject {
 			code = fresh
 		}
 		frontCamera = UserDefaults.standard.object(forKey: "child.frontCamera") as? Bool ?? true
+		volume = systemVolume.level
+		systemVolume.onChange = { [weak self] in
+			guard let self = self else { return }
+			self.volume = self.systemVolume.level
+			self.broadcastStatus()
+		}
 		audio.onChunk = { [weak self] pcm in self?.sendAudio(pcm) }
 		camera.onJPEG = { [weak self] jpeg in self?.sendVideo(jpeg) }
 	}
@@ -121,6 +130,7 @@ final class ChildUnit: ObservableObject {
 	/// The audio stream doubles as the heartbeat, so a stalled microphone must not go unnoticed.
 	private func watchdog() {
 		guard running else { return }
+		systemVolume.check()
 		if parentTalking && Date().timeIntervalSince(lastTalk) > 1 { parentTalking = false }
 		guard problem == nil else { return }
 		if Date().timeIntervalSince(lastChunk) > 3 {
@@ -185,7 +195,7 @@ final class ChildUnit: ObservableObject {
 		let device = UIDevice.current
 		let status = ChildStatus(name: name, battery: device.batteryLevel,
 		                         charging: device.batteryState == .charging || device.batteryState == .full,
-		                         videoOn: videoOn, videoError: videoError)
+		                         videoOn: videoOn, videoError: videoError, volume: volume)
 		return Wire.frame(.status, (try? JSONEncoder().encode(status)) ?? Data())
 	}
 
@@ -262,7 +272,10 @@ final class ChildUnit: ObservableObject {
 			case .command:
 				guard let command = try? JSONDecoder().decode(ParentCommand.self, from: body) else { return }
 				peer.wantsVideo = command.wantsVideo
-				DispatchQueue.main.async { self.updateCamera() }
+				DispatchQueue.main.async {
+					self.updateCamera()
+					if let volume = command.volume { self.systemVolume.set(volume) }
+				}
 			case .talk:
 				let samples = PCM.samples(body)
 				DispatchQueue.main.async {
