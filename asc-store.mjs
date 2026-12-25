@@ -36,6 +36,7 @@ const LISTING = {
 • Listen all the time, or only when the room gets loud
 • Set the noise level yourself; when it is crossed the parent device vibrates and sends a notification
 • Hold to talk: your voice comes out of the child's device
+• See the volume of the child's device and change it from yours
 • Video when you want it, from the front or back camera
 • Alarm on the parent device when the connection drops
 • Battery level of the child's device
@@ -47,8 +48,9 @@ Getting started: install Moonwave on both devices and join the same Wi-Fi. Choos
 
 Moonwave is a convenience, not a medical device or a safety device. It does not replace looking after your child. Keep the child unit plugged in and out of the child's reach.`,
 	// Of the current version; the App Store shows it on the update.
-	whatsNew: `• No more howling when the two devices are close together. The sound is turned down while they are in the same room, and your volume comes back when you leave it.
-• The same goes for Hold to talk.`,
+	whatsNew: `• The parent device shows the volume of the child's device, and you can change it from there.
+• A warning above "Hold to talk" when that volume is off or low, so you know your child can't hear you.
+• Install the update on both devices.`,
 	keywords: 'babyphone,baby,monitor,wifi,wlan,audio,video,camera,crying,sleep,toddler,nursery,intercom,parents',
 	promotionalText: 'Two phones, one Wi-Fi, no account: hear the nursery from anywhere in the house and talk back.',
 	supportUrl: 'https://github.com/bersling/babymonitor',
@@ -62,6 +64,7 @@ const REVIEW_NOTES = `Moonwave needs two devices (iPhone or iPad, any mix) on th
 2. Device B: open Moonwave, choose "Parent unit", allow local network access and notifications. Tap "Scan code", allow the camera and point it at device A's code. Within a few seconds device B shows the child unit's name and plays what device A hears.
    Without a camera: tap "Copy code" on device A and "Paste" on device B (Universal Clipboard, same Apple Account).
 3. On device B, turn "Video" on to see device A's camera, and hold the button at the bottom ("Hold to talk") to speak through device A.
+   New in 1.1: "Volume on the child unit" on device B shows device A's volume, and moving the slider changes it. Turn device A's volume all the way down with its buttons, and device B shows a warning with "Turn up" above "Hold to talk".
 4. Lock device B: the sound keeps playing. That is what the audio background mode is for.
 5. Quit the app on device A: after about 10 seconds device B sounds a connection-lost alarm.
 

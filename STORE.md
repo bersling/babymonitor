@@ -57,6 +57,7 @@ The GitHub repo becomes public before submission: README is the support page, PR
 |---|---|---|---|
 | 1.0 | 1 | 2026-12-15 | first release |
 | 1.0.1 | 2 | 2026-12-17 | no more howling with both units in one room |
+| 1.1 | 3 | 2026-12-25 | the parent unit shows and sets the child unit's volume |
 
 ## Pairing and encryption
 
