@@ -15,8 +15,8 @@ Moonwave connects your own devices to each other on your local Wi-Fi network:
 - The **parent unit** sends your voice to the child unit while you hold the talk button, and
   the volume you set for the child unit.
 
-This traffic goes directly from one of your devices to the other over your network. It does not
-go through the internet or any server. Nothing is recorded: sound and pictures are played or shown
+This traffic goes directly from one of your devices to the other: over your network, or, if you turn on
+Direct Wi-Fi, from device to device without a router. It does not go through the internet or any server. Nothing is recorded: sound and pictures are played or shown
 as they arrive and then discarded.
 
 A parent unit has to be paired with the child unit before it can connect: the child unit shows a

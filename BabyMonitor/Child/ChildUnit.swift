@@ -23,6 +23,9 @@ final class ChildUnit: ObservableObject {
 	}
 	/// What the QR code says. Its key stays until someone makes a new code.
 	@Published private(set) var code: PairingCode
+	@Published private(set) var routes = RouteChoice.load()
+	/// What the connected parent units use.
+	@Published private(set) var routesInUse: Set<Route> = []
 	@Published var frontCamera: Bool {
 		didSet { UserDefaults.standard.set(frontCamera, forKey: "child.frontCamera"); updateCamera(force: true) }
 	}
@@ -55,6 +58,7 @@ final class ChildUnit: ObservableObject {
 			code = fresh
 		}
 		frontCamera = UserDefaults.standard.object(forKey: "child.frontCamera") as? Bool ?? true
+		code.routes = routes
 		volume = systemVolume.level
 		systemVolume.onChange = { [weak self] in
 			guard let self = self else { return }
@@ -114,6 +118,18 @@ final class ChildUnit: ObservableObject {
 		Vault.write(try? JSONEncoder().encode(code), "child")
 		net.async { self.peers.values.forEach { $0.conn.cancel() } }
 		restartListener()
+	}
+
+	// MARK: routes
+
+	func setRoute(_ route: Route, _ on: Bool) { apply(routes.setting(route, on)) }
+
+	private func apply(_ choice: RouteChoice) {
+		routes = choice
+		choice.save()
+		code.routes = choice
+		restartListener()
+		broadcastStatus()   // a parent unit on a route that's off now leaves it by itself; never cut one off here
 	}
 
 	// MARK: microphone
@@ -195,7 +211,7 @@ final class ChildUnit: ObservableObject {
 		let device = UIDevice.current
 		let status = ChildStatus(name: name, battery: device.batteryLevel,
 		                         charging: device.batteryState == .charging || device.batteryState == .full,
-		                         videoOn: videoOn, videoError: videoError, volume: volume)
+		                         videoOn: videoOn, videoError: videoError, volume: volume, routes: routes)
 		return Wire.frame(.status, (try? JSONEncoder().encode(status)) ?? Data())
 	}
 
@@ -210,7 +226,9 @@ final class ChildUnit: ObservableObject {
 		guard running else { return }
 		listener?.cancel()
 		do {
-			let listener = try NWListener(using: Wire.parameters(key: code.key))
+			let parameters = Wire.parameters(key: code.key)
+			parameters.includePeerToPeer = routes.has(.direct)
+			let listener = try NWListener(using: parameters)
 			listener.service = NWListener.Service(name: name, type: Wire.serviceType, domain: nil,
 			                                      txtRecord: NWTXTRecord(["id": code.id, "check": code.check]))
 			listener.newConnectionHandler = { [weak self] conn in self?.accept(conn) }
@@ -252,6 +270,7 @@ final class ChildUnit: ObservableObject {
 			switch state {
 			case .ready:
 				// Only a parent unit with the pairing key gets past the TLS handshake.
+				peer.route = Route(conn.currentPath)
 				self.peers[id] = peer
 				self.publishPeerCount()
 				DispatchQueue.main.async {
@@ -275,6 +294,7 @@ final class ChildUnit: ObservableObject {
 				DispatchQueue.main.async {
 					self.updateCamera()
 					if let volume = command.volume { self.systemVolume.set(volume) }
+					if let routes = command.routes, routes.changed > self.routes.changed { self.apply(routes) }
 				}
 			case .talk:
 				let samples = PCM.samples(body)
@@ -290,8 +310,11 @@ final class ChildUnit: ObservableObject {
 	}
 
 	private func publishPeerCount() {
-		let count = peers.count
-		DispatchQueue.main.async { self.parents = count }
+		let count = peers.count, inUse = Set(peers.values.compactMap(\.route))
+		DispatchQueue.main.async {
+			self.parents = count
+			self.routesInUse = inUse
+		}
 	}
 }
 
@@ -299,6 +322,7 @@ final class ChildUnit: ObservableObject {
 final class Peer {
 	let conn: NWConnection
 	var wantsVideo = false
+	var route: Route?
 	private var inFlight = 0
 
 	init(_ conn: NWConnection) { self.conn = conn }

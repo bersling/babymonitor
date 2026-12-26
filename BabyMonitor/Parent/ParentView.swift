@@ -6,6 +6,7 @@ struct ParentView: View {
 	@Environment(\.scenePhase) private var scenePhase
 	@GestureState private var holdingTalk = false
 	@State private var scanning = false
+	@State private var showConnections = ConnectionsView.openAtLaunch
 	@State private var pasteProblem: String?
 
 	/// A column this wide on an iPad or a big Mac window, so the controls don't stretch across.
@@ -22,6 +23,7 @@ struct ParentView: View {
 					Text(problem).foregroundColor(.red).font(.callout).frame(maxWidth: .infinity, alignment: .leading)
 				}
 				if !paired || refused { pairCard }
+				if paired && !refused && unit.stuck { stuckCard }
 				if paired {
 					if unit.wantsVideo { video }
 					sound
@@ -40,6 +42,10 @@ struct ParentView: View {
 		}
 		.safeAreaInset(edge: .bottom) { if paired { talkBar } }
 		.sheet(isPresented: $scanning) { ScanSheet { unit.pair($0) } }
+		.background(Color.clear.sheet(isPresented: $showConnections) {
+			ConnectionsView(choice: unit.routes, connected: unit.link == .live, other: "child unit",
+			                state: unit.state, inUse: { unit.link == .live && unit.route == $0 }, set: unit.setRoute)
+		})
 		.onAppear { unit.start() }
 		.onDisappear { unit.stop() }
 		.onChange(of: scenePhase) { unit.setForeground($0 == .active) }
@@ -154,13 +160,34 @@ struct ParentView: View {
 			}
 			HStack(spacing: 6) {
 				Circle().fill(linkColor).frame(width: 10, height: 10)
-				Text(linkText).foregroundColor(.secondary)
+				if paired {
+					Button { showConnections = true } label: {
+						Label(linkText, systemImage: "chevron.right").labelStyle(TrailingIcon())
+					}
+					.foregroundColor(.secondary)
+				} else {
+					Text(linkText).foregroundColor(.secondary)
+				}
 				Spacer()
 				if let status = unit.status, unit.link == .live, status.battery >= 0 {
 					battery(status)
 				}
 			}
 		}
+	}
+
+	/// What was tried and why it didn't work, with the switches right there.
+	private var stuckCard: some View {
+		VStack(alignment: .leading, spacing: 14) {
+			Label("Can't reach \(unit.childName)", systemImage: "wifi.exclamationmark").font(.headline)
+			ForEach(Route.allCases, id: \.self) { route in
+				RouteRow(route: route, state: unit.state(of: route), inUse: false, choice: unit.routes, set: unit.setRoute)
+			}
+			Text("Is Moonwave open on the child unit? If you turn on something here, turn it on there too. Without a shared Wi-Fi, one phone's hotspot works as well.")
+				.font(.footnote).foregroundColor(.secondary)
+		}
+		.frame(maxWidth: .infinity, alignment: .leading)
+		.card()
 	}
 
 	private var childMenu: some View {
@@ -197,7 +224,7 @@ struct ParentView: View {
 		if !paired { return "Not paired yet" }
 		if refused && unit.link != .live { return "Waiting for the new code" }
 		switch unit.link {
-		case .live: return "Connected"
+		case .live: return unit.route.map { "Connected · \($0.title)" } ?? "Connected"
 		case .connecting: return "Connecting…"
 		case .searching: return "Looking for \(unit.childName)…"
 		case .lost: return unit.lostAlarm ? "Connection lost" : "Reconnecting…"

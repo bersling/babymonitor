@@ -13,6 +13,7 @@ struct ChildView: View {
 	@State private var nightLight = UserDefaults.standard.bool(forKey: "child.nightLight")
 	/// Shows by itself until the first parent unit has connected.
 	@State private var showPairing = !UserDefaults.standard.bool(forKey: "child.paired")
+	@State private var showConnections = ConnectionsView.openAtLaunch
 	@State private var shownParents = 0
 	private let tick = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
 
@@ -34,13 +35,18 @@ struct ChildView: View {
 			UIScreen.main.brightness = brightness
 		}
 		.onReceive(tick) { _ in
-			if !dimmed && !showPairing && Date().timeIntervalSince(lastTouch) > 30 { dim() }
+			if !dimmed && !showPairing && !showConnections && Date().timeIntervalSince(lastTouch) > 30 { dim() }
 		}
 		.onChange(of: unit.parents) { count in
 			if count > shownParents { showPairing = false }   // the parent unit scanned the code
 			shownParents = count
 		}
 		.sheet(isPresented: $showPairing, onDismiss: { lastTouch = Date() }) { PairingSheet(unit: unit) }
+		.background(Color.clear.sheet(isPresented: $showConnections, onDismiss: { lastTouch = Date() }) {
+			ConnectionsView(choice: unit.routes, connected: unit.parents > 0, other: "parent unit",
+			                state: { unit.routesInUse.contains($0) ? "In use" : unit.routes.has($0) ? "On" : "Off" },
+			                inUse: { unit.routesInUse.contains($0) }, set: unit.setRoute)
+		})
 		.preferredColorScheme(.dark)
 		.statusBar(hidden: true)
 	}
@@ -54,6 +60,10 @@ struct ChildView: View {
 			Text(unit.parents == 0 ? "Waiting for the parent unit" :
 				unit.parents == 1 ? "1 parent unit listening" : "\(unit.parents) parent units listening")
 				.font(.title2)
+			Button { showConnections = true } label: {
+				Label(routesText, systemImage: "chevron.right").labelStyle(TrailingIcon())
+			}
+			.foregroundColor(.secondary)
 			if unit.videoOn {
 				Label("Camera on", systemImage: "video.fill").foregroundColor(.red)
 			}
@@ -95,6 +105,12 @@ struct ChildView: View {
 		.padding()
 	}
 
+	private var routesText: String {
+		let list = unit.parents > 0 && !unit.routesInUse.isEmpty ? Array(unit.routesInUse) : unit.routes.routes
+		let names = Route.allCases.filter(list.contains).map(\.title).joined(separator: ", ")
+		return (unit.parents > 0 ? "over " : "reachable over ") + names
+	}
+
 	private func commitName() {
 		let trimmed = editingName.trimmingCharacters(in: .whitespaces)
 		if !trimmed.isEmpty && trimmed != unit.name { unit.name = trimmed }
@@ -112,6 +128,16 @@ struct ChildView: View {
 		if dimmed {
 			dimmed = false
 			UIScreen.main.brightness = brightness
+		}
+	}
+}
+
+/// A small chevron behind the text, for a line that opens something.
+struct TrailingIcon: LabelStyle {
+	func makeBody(configuration: Configuration) -> some View {
+		HStack(spacing: 5) {
+			configuration.title
+			configuration.icon.font(.caption.weight(.semibold))
 		}
 	}
 }

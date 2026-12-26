@@ -86,11 +86,13 @@ struct ChildStatus: Codable {
 	var videoOn: Bool
 	var videoError: String?
 	var volume: Float?      // 0...1, the child unit's own volume; versions up to 1.0.1 don't send it
+	var routes: RouteChoice?   // versions up to 1.1 don't send it
 }
 
 struct ParentCommand: Codable {
 	var wantsVideo: Bool
 	var volume: Float?      // 0...1, only when the parent changes the child unit's volume
+	var routes: RouteChoice?
 }
 
 enum PCM {

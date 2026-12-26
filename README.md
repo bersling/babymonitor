@@ -43,6 +43,14 @@ Parent unit (iPhone):
 - Shows the child unit's volume, which is how loud your voice is there, and changes it with a slider.
   When it's off or low, a warning with **Turn up** appears above the talk button.
 
+Connections (tap the status line on either unit):
+- **Wi-Fi**, on by default: both units on the same network. A phone's hotspot counts too.
+- **Direct Wi-Fi**, off by default: from device to device without a router, like AirDrop. For networks that keep
+  devices apart, like many guest Wi-Fis. Reaches a few rooms, uses more battery and can slow down the normal Wi-Fi.
+- The status line says which one is in use. Wi-Fi goes first when both work.
+- When the parent unit finds nothing for 15 s, it shows what it tried, why it didn't work, and the switches.
+- Both units need the same switches. The pairing code carries them, and while connected each unit passes changes on.
+
 ## Using it
 
 1. iPad: open Moonwave, pick **Child unit**, allow microphone and local network. Plug it in. It runs all night.
@@ -116,8 +124,17 @@ volume itself. On a Mac `outputVolume` always says 100 %, so there the volume is
 `volume` is optional in both messages, so units on 1.0.1 and later versions still work together, only
 without the slider.
 
+Routes (`Shared/Routes.swift`): direct Wi-Fi is Network.framework's peer-to-peer Wi-Fi (`includePeerToPeer` on
+the listener, the browser and the connection). It has its own interface, `awdl0`. The browser says over which
+interfaces it found the child unit, and the parent unit pins a direct connection to `awdl0`, because the system would
+take the Wi-Fi whenever it can. If only the direct route shows up, it waits 2 s for the Wi-Fi. If a
+connection fails, it takes turns, since some networks show the child unit and still block the connection. The switches
+are a `RouteChoice` with the time of the last change, and the latest one wins. The parent unit leaves a route that
+was turned off. The child unit never cuts a connection because of its route.
+
 Pairing (`Shared/Pairing.swift`): on first launch the child unit makes a random id and a random 256-bit
-key and keeps them in the keychain. Its QR code is `moonwave://pair?id=…&k=<key, base64url>&n=<name>`.
+key and keeps them in the keychain. Its QR code is `moonwave://pair?id=…&k=<key, base64url>&n=<name>`,
+plus `&c=<routes>&t=<time>` once someone changed the connections.
 The parent unit stores the codes it scanned in its keychain. Every connection is TLS 1.2 with that key
 as pre-shared key (`TLS_PSK_WITH_AES_128_GCM_SHA256`, Network.framework), so both sides prove they
 have the key, nobody without it can connect, and the stream is encrypted. A Mac build signed only to
@@ -138,6 +155,8 @@ BabyMonitor/
   Shared/AudioIO.swift         the audio engine: mic chunks, playback with jitter cushion, siren
   Shared/FeedbackGuard.swift   keeps two units in one room from howling
   Shared/Pairing.swift         pairing code, QR image, key check value, keychain
+  Shared/Routes.swift          Wi-Fi and direct Wi-Fi: which are on, which one a connection uses
+  Shared/ConnectionsView.swift the connection screen of both units
   Child/                       ChildUnit (server), CameraCapture, SystemVolume, ChildView, pairing sheet
   Parent/                      ParentUnit (client, alarms, talk), ParentView, QRScanner
   Assets.xcassets              icon, drawn by make-icon.swift
@@ -216,6 +235,12 @@ Simulators have no volume slider either, and always report 60 %. `SIMCTL_CHILD_B
 child unit starts with a pretend volume that can be changed. Add `SIMCTL_CHILD_BABYPHONE_VOLUME_FIXED=1` for
 one that ignores the parent. `SIMCTL_CHILD_BABYPHONE_VOLUME_TEST=0.6` on the parent unit sets the child
 unit's volume 15 s after connecting. Whether the real volume follows only shows on a real device.
+
+Connections: `SIMCTL_CHILD_BABYPHONE_ROUTES=wifi,direct` starts either unit with these switched on,
+`SIMCTL_CHILD_BABYPHONE_SHEET=1` opens the connection screen, and `SIMCTL_CHILD_BABYPHONE_ROUTE_OFF_TEST=wifi` on the
+parent unit turns that route off 10 s after connecting. Two simulators on one Mac find each other over direct Wi-Fi but can't
+connect: they share the Mac's address, so the system uses the loopback interface. `ParentUnit` in a command-line
+program on the Mac (built for `arm64-apple-ios17.0-macabi`) does connect to a child unit in the simulator.
 
 ### Store screenshots
 

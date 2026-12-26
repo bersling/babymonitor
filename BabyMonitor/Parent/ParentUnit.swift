@@ -17,9 +17,18 @@ final class ParentUnit: ObservableObject {
 		var name: String
 		var check: String
 		var endpoint: NWEndpoint
+		var interfaces: Set<NWInterface>
+		var routes: Set<Route> { Set(interfaces.map(Route.init)) }
 	}
 
 	@Published private(set) var link = Link.searching
+	/// What the connection runs over.
+	@Published private(set) var route: Route?
+	@Published private(set) var routes = RouteChoice.load()
+	/// Not connected for `stuckAfter`: time to say what was tried.
+	@Published private(set) var stuck = false
+	/// This device is on a Wi-Fi, or on a cable.
+	@Published private(set) var onNetwork = true
 	@Published private(set) var found: [Found] = []
 	@Published private(set) var pairings: [PairingCode]
 	@Published private(set) var status: ChildStatus?
@@ -65,6 +74,7 @@ final class ParentUnit: ObservableObject {
 	/// Seconds without audio before the connection-lost alarm goes off. Short
 	/// drops (Wi-Fi roaming, a restart of the child app) reconnect silently.
 	let lostAfter: TimeInterval = 10
+	let stuckAfter: TimeInterval = 15
 	/// How long the sound stays on in "only on noise" mode after the last loud moment.
 	let openFor: TimeInterval = 15
 	/// A noise event needs this many loud chunks (~85 ms each) within 1.5 s.
@@ -83,6 +93,10 @@ final class ParentUnit: ObservableObject {
 	private var talkEnded = Date.distantPast
 	private var volumeAskedAt = Date.distantPast
 	private var browser: NWBrowser?
+	private var monitor: NWPathMonitor?
+	private var firstSeen: [String: Date] = [:]
+	private var failedAttempts = 0
+	private var offlineSince = Date()
 	private var conn: NWConnection?
 	private var timer: Timer?
 	private var running = false
@@ -125,6 +139,7 @@ final class ParentUnit: ObservableObject {
 		guard !running else { return }
 		running = true
 		startedAt = Date()
+		offlineSince = Date()
 		if demo {
 			let today = Calendar.current.startOfDay(for: Date())
 			let minutes: [Double] = [312, 227, -2]   // 5:12, 3:47, 23:58
@@ -134,6 +149,12 @@ final class ParentUnit: ObservableObject {
 		}
 		do { try playback.start() } catch { problem = "Audio: \(error.localizedDescription)" }
 		browse()
+		let monitor = NWPathMonitor(prohibitedInterfaceTypes: [.cellular, .loopback, .other])
+		monitor.pathUpdateHandler = { [weak self] path in
+			DispatchQueue.main.async { self?.onNetwork = path.status == .satisfied }
+		}
+		monitor.start(queue: net)
+		self.monitor = monitor
 		#if DEBUG
 		// Simulators can't scan: `SIMCTL_CHILD_BABYPHONE_PAIR=<code> xcrun simctl launch …`
 		if let text = ProcessInfo.processInfo.environment["BABYPHONE_PAIR"], let code = PairingCode(text: text) { pair(code) }
@@ -147,6 +168,8 @@ final class ParentUnit: ObservableObject {
 		timer?.invalidate()
 		browser?.cancel()
 		browser = nil
+		monitor?.cancel()
+		monitor = nil
 		disconnect()
 		playback.setAlarm(false)
 		playback.stop()
@@ -215,6 +238,15 @@ final class ParentUnit: ObservableObject {
 		DispatchQueue.main.asyncAfter(deadline: .now() + 15) { self.setChildVolume(volume) }
 	}
 
+	/// `SIMCTL_CHILD_BABYPHONE_ROUTE_OFF_TEST=wifi xcrun simctl launch …` turns that route off 10 s after connecting.
+	private lazy var routeOffTest = ProcessInfo.processInfo.environment["BABYPHONE_ROUTE_OFF_TEST"].flatMap(Route.init)
+
+	private func runRouteOffTestIfAsked() {
+		guard let route = routeOffTest else { return }
+		routeOffTest = nil
+		DispatchQueue.main.asyncAfter(deadline: .now() + 10) { self.setRoute(route, false) }
+	}
+
 	private var talkTestDone = false
 
 	/// `SIMCTL_CHILD_BABYPHONE_TALK_TEST=1 xcrun simctl launch …` holds Talk for 4 s once
@@ -245,12 +277,55 @@ final class ParentUnit: ObservableObject {
 		lostAlarm = false
 		playback.setAlarm(false)
 		link = .searching
+		stuck = false
+		failedAttempts = 0
+		offlineSince = Date()
 		connectIfPossible()
+	}
+
+	// MARK: routes
+
+	func setRoute(_ route: Route, _ on: Bool) { apply(routes.setting(route, on)) }
+
+	private func apply(_ choice: RouteChoice) {
+		routes = choice
+		choice.save()
+		sendCommand()
+		guard running else { return }
+		browser?.cancel()
+		browse()
+		guard let current = route, !choice.has(current) else { return }
+		// The child unit has to hear about it first.
+		DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+			guard let current = self.route, !self.routes.has(current) else { return }
+			self.disconnect()
+			self.retryAt = Date()
+		}
+	}
+
+	/// How a route is doing, in words.
+	func state(of route: Route) -> String {
+		if link == .live && self.route == route { return "In use" }
+		if !routes.has(route) { return "Off" }
+		if found.contains(where: { $0.id == target && $0.routes.contains(route) }) {
+			if link == .live { return "Ready" }
+			return failedAttempts > 1 ? "\(childName) is there, but the connection fails. Guest Wi-Fi often blocks it." : "Found, connecting…"
+		}
+		switch route {
+		case .wifi:
+			if !onNetwork { return "This device isn't on a Wi-Fi." }
+			return link == .live ? "Not found on this Wi-Fi" : "Not found on this Wi-Fi. Both units need the same one, and guest Wi-Fi often blocks this."
+		case .direct:
+			return link == .live ? "Not found" : "Not found. Both units need it on, Wi-Fi switched on and a few rooms between them at most."
+		}
 	}
 
 	// MARK: pairing
 
 	func pair(_ code: PairingCode) {
+		var code = code
+		if let theirs = code.routes, theirs.changed > routes.changed { apply(theirs) }
+		code.routes = nil   // the choice is this unit's own, not one per child unit
 		pairings.removeAll { $0.id == code.id }
 		pairings.append(code)
 		savePairings()
@@ -293,6 +368,8 @@ final class ParentUnit: ObservableObject {
 			disconnect()   // Bonjour resolution can hang without ever failing
 		}
 		if conn == nil && now >= retryAt { connectIfPossible() }
+		let nowStuck = link != .live && now.timeIntervalSince(offlineSince) > stuckAfter
+		if nowStuck != stuck { stuck = nowStuck }
 
 		if everLive && silentFor > lostAfter {
 			if link != .lost { link = .lost }
@@ -312,18 +389,26 @@ final class ParentUnit: ObservableObject {
 	// MARK: network
 
 	private func browse() {
-		let browser = NWBrowser(for: .bonjourWithTXTRecord(type: Wire.serviceType, domain: nil), using: NWParameters())
+		let parameters = NWParameters()
+		parameters.includePeerToPeer = routes.has(.direct)
+		let browser = NWBrowser(for: .bonjourWithTXTRecord(type: Wire.serviceType, domain: nil), using: parameters)
 		browser.browseResultsChangedHandler = { [weak self] results, _ in
 			var found: [Found] = []
 			for result in results {
 				guard case .service(let name, _, _, _) = result.endpoint, case .bonjour(let txt) = result.metadata,
-				      let id = txt["id"], let check = txt["check"], !found.contains(where: { $0.id == id }) else { continue }
-				found.append(Found(id: id, name: name, check: check, endpoint: result.endpoint))
+				      let id = txt["id"], let check = txt["check"] else { continue }
+				if let i = found.firstIndex(where: { $0.id == id }) {
+					found[i].interfaces.formUnion(result.interfaces)
+				} else {
+					found.append(Found(id: id, name: name, check: check, endpoint: result.endpoint, interfaces: Set(result.interfaces)))
+				}
 			}
 			found.sort { $0.name < $1.name }
 			DispatchQueue.main.async {
-				self?.found = found
-				if self?.conn == nil { self?.connectIfPossible() }
+				guard let self = self else { return }
+				self.found = found
+				self.firstSeen = Dictionary(uniqueKeysWithValues: found.map { ($0.id, self.firstSeen[$0.id] ?? Date()) })
+				if self.conn == nil { self.connectIfPossible() }
 			}
 		}
 		browser.stateUpdateHandler = { [weak self, weak browser] state in
@@ -358,9 +443,22 @@ final class ParentUnit: ObservableObject {
 			target = here.first?.id
 		}
 		guard let child = here.first(where: { $0.id == target }), let key = current?.key else { return }
+		let ways = routes.routes.filter(child.routes.contains)
+		// The direct route is often found first. Give the better one a moment to show up.
+		if ways == [.direct], routes.has(.wifi), Date().timeIntervalSince(firstSeen[child.id] ?? Date()) < 2 { return }
+		// A Wi-Fi can show the child unit and still block the connection, so take turns.
+		guard !ways.isEmpty else { return }
+		let way = ways[failedAttempts % ways.count]
 
-		let conn = NWConnection(to: child.endpoint, using: Wire.parameters(key: key))
+		let parameters = Wire.parameters(key: key)
+		if way == .direct {
+			parameters.includePeerToPeer = true
+			// Otherwise the system takes the Wi-Fi whenever it can.
+			parameters.requiredInterface = child.interfaces.first { Route($0) == .direct }
+		}
+		let conn = NWConnection(to: child.endpoint, using: parameters)
 		self.conn = conn
+		route = way
 		if link != .lost { link = .connecting }
 		retryAt = Date().addingTimeInterval(3)
 		connectStarted = Date()
@@ -391,8 +489,11 @@ final class ParentUnit: ObservableObject {
 
 	private func disconnect() {
 		stopTalking()
+		if link == .live { offlineSince = Date() }
+		if conn != nil && lastAudio < connectStarted { failedAttempts += 1 }
 		conn?.cancel()
 		conn = nil
+		route = nil
 		frame = nil
 		askedVolume = nil
 		volumeStuck = false
@@ -402,7 +503,8 @@ final class ParentUnit: ObservableObject {
 
 	private func sendCommand(volume: Float? = nil) {
 		guard let conn = conn,
-		      let body = try? JSONEncoder().encode(ParentCommand(wantsVideo: wantsVideo && foreground, volume: volume)) else { return }
+		      let body = try? JSONEncoder().encode(ParentCommand(wantsVideo: wantsVideo && foreground,
+		                                                       volume: volume, routes: routes)) else { return }
 		conn.send(content: Wire.frame(.command, body), completion: .idempotent)
 	}
 
@@ -417,6 +519,7 @@ final class ParentUnit: ObservableObject {
 			if let status = try? JSONDecoder().decode(ChildStatus.self, from: body) {
 				if status.volume != self.status?.volume { volumeStuck = false }
 				self.status = status
+				if let theirs = status.routes, theirs.changed > routes.changed { apply(theirs) }
 				if let i = pairings.firstIndex(where: { $0.id == target }), pairings[i].name != status.name {
 					pairings[i].name = status.name
 					savePairings()
@@ -432,9 +535,12 @@ final class ParentUnit: ObservableObject {
 		if link != .live {
 			link = .live
 			everLive = true
+			failedAttempts = 0
+			stuck = false
 			#if DEBUG
 			runTalkTestIfAsked()
 			runVolumeTestIfAsked()
+			runRouteOffTestIfAsked()
 			#endif
 		}
 		if lostAlarm {

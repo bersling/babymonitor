@@ -10,6 +10,7 @@ struct PairingCode: Codable, Equatable {
 	var id: String     // stays the same for the child unit, advertised in its Bonjour TXT record
 	var name: String
 	var key: Data      // 32 random bytes, the TLS pre-shared key
+	var routes: RouteChoice?   // how the child unit can be reached, if someone changed that
 
 	static func random(name: String) -> PairingCode {
 		PairingCode(id: randomBytes(8).map { String(format: "%02x", $0) }.joined(), name: name, key: randomBytes(32))
@@ -29,7 +30,7 @@ struct PairingCode: Codable, Equatable {
 		self.key = key
 	}
 
-	/// `moonwave://pair?id=…&k=…&n=…`
+	/// `moonwave://pair?id=…&k=…&n=…`, and `&c=wifi,direct&t=<when>` once someone changed the connections
 	var text: String {
 		var url = URLComponents()
 		url.scheme = "moonwave"
@@ -41,6 +42,12 @@ struct PairingCode: Codable, Equatable {
 			URLQueryItem(name: "k", value: key.base64URL),
 			URLQueryItem(name: "n", value: escape(name)),
 		]
+		if let routes = routes, routes.changed > 0 {
+			url.percentEncodedQueryItems? += [
+				URLQueryItem(name: "c", value: escape(routes.on.sorted().joined(separator: ","))),
+				URLQueryItem(name: "t", value: String(routes.changed)),
+			]
+		}
 		return url.string ?? ""
 	}
 
@@ -52,6 +59,9 @@ struct PairingCode: Codable, Equatable {
 		guard let id = items["id"], !id.isEmpty,
 		      let key = items["k"].flatMap(Data.init(base64URL:)), key.count == 32 else { return nil }
 		self.init(id: id, name: items["n"].flatMap { $0.isEmpty ? nil : $0 } ?? "Child unit", key: key)
+		if let on = items["c"], let changed = items["t"].flatMap(Int.init) {
+			routes = RouteChoice(on: Set(on.components(separatedBy: ",")), changed: changed)
+		}
 	}
 
 	/// Goes into the Bonjour TXT record next to the id. A parent unit compares it with its own
