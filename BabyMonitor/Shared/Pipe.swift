@@ -114,7 +114,7 @@ final class SealedPipe: Pipe {
 
 	/// Neither end can see how much is stuck on the way, so each says how much has arrived.
 	private var sent = 0, arrived = 0, received = 0
-	private var lastReport = DispatchTime(uptimeNanoseconds: 0)
+	private var reportDue = false
 	private var lastHeard = DispatchTime.now()
 	/// About three seconds of compressed sound.
 	private let window = 9_000
@@ -203,6 +203,13 @@ final class SealedPipe: Pipe {
 		carrier.send(message)
 	}
 
+	private func reportArrived() {
+		reportDue = false
+		guard isReady else { return }
+		let n = UInt32(truncatingIfNeeded: received)
+		seal(Self.report, Data([UInt8(n >> 24), UInt8(n >> 16 & 0xff), UInt8(n >> 8 & 0xff), UInt8(n & 0xff)]))
+	}
+
 	private func took(_ message: Data) {
 		lastHeard = .now()
 		guard let opening = opening else {
@@ -227,10 +234,11 @@ final class SealedPipe: Pipe {
 			return
 		}
 		received += message.count
-		if DispatchTime.now() > lastReport + 0.5 {
-			lastReport = .now()
-			let n = UInt32(truncatingIfNeeded: received)
-			seal(Self.report, Data([UInt8(n >> 24), UInt8(n >> 16 & 0xff), UInt8(n >> 8 & 0xff), UInt8(n & 0xff)]))
+		if !reportDue {
+			// Afterwards and not right away, so that the last message of a burst counts too: with its window full,
+			// the other side sends nothing more that could bring on another report.
+			reportDue = true
+			queue.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.reportArrived() }
 		}
 		if let kind = Wire.Kind(rawValue: kind) { onFrame(kind, body) }
 	}

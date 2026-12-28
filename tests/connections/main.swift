@@ -251,6 +251,23 @@ do {
 	check("a stuck network never collects more than a few seconds of sound", sent < 10_000 && p.b.seen.last!.count == 117, "\(sent)")
 }
 do {
+	let p = Pair(key, key)
+	p.start()
+	for _ in 0..<50 { p.child.send(.audioOpus, Data(count: 400), droppable: true); settle(0.05) }   // 8 kB a second, real sound has 3
+	check("the sound goes on after the first few seconds", p.atParent.count == 50, "\(p.atParent.count) of 50")
+	// A phone that changes cells: nothing for a while, then everything at once.
+	var held: [Data] = []
+	p.b.tamper = { held.append($1); return [] }
+	for _ in 0..<100 { p.child.send(.audioOpus, Data(count: 250), droppable: true) }
+	settle()
+	p.b.tamper = { [$1] }
+	held.forEach(p.a.onMessage)
+	for _ in 0..<20 { p.child.send(.audioOpus, Data(count: 250), droppable: true); settle(0.05) }
+	let before = p.atParent.count
+	for _ in 0..<20 { p.child.send(.audioOpus, Data(count: 250), droppable: true); settle(0.05) }
+	check("and after a gap in the network", p.atParent.count == before + 20, "\(p.atParent.count - before) of 20")
+}
+do {
 	// The way a Bluetooth channel looks: two pairs of streams with small buffers.
 	var in1: InputStream?, out1: OutputStream?, in2: InputStream?, out2: OutputStream?
 	Stream.getBoundStreams(withBufferSize: 512, inputStream: &in1, outputStream: &out1)
