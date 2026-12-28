@@ -8,8 +8,9 @@
 //   node asc-store.mjs age-rating      # the questionnaire, all "none"
 //   node asc-store.mjs screenshots     # store/screenshots/{iphone,ipad}/*.png
 //   node asc-store.mjs review-detail   # contact (from .env) and notes for App Review
-//   node asc-store.mjs build           # attach the newest processed build of this version
+//   node asc-store.mjs build           # attach the build with the number in project.yml, once it's processed
 //   node asc-store.mjs submit          # send the version to review
+//   node asc-store.mjs withdraw        # take it back out of review, to change something
 //
 // The app record itself, App Privacy, and Pricing and Availability only exist in the web UI.
 // Credentials and the review contact come from .env (gitignored): APPSTORECONNECT_KEY_ID,
@@ -25,7 +26,9 @@ try { process.loadEnvFile(new URL('.env', import.meta.url)); } catch {}
 const API = 'https://api.appstoreconnect.apple.com/v1';
 const BUNDLE_ID = 'com.bersling.babymonitor';
 // The version being released is the one in project.yml.
-const VERSION = (await readFile(new URL('project.yml', import.meta.url), 'utf8')).match(/MARKETING_VERSION: "(.+)"/)[1];
+const PROJECT = await readFile(new URL('project.yml', import.meta.url), 'utf8');
+const VERSION = PROJECT.match(/MARKETING_VERSION: "(.+)"/)[1];
+const BUILD = PROJECT.match(/CURRENT_PROJECT_VERSION: "(.+)"/)[1];
 const LOCALE = 'en-US';
 const PRIVACY_POLICY_URL = 'https://github.com/bersling/babymonitor/blob/main/PRIVACY.md';
 
@@ -55,6 +58,7 @@ Moonwave is a convenience, not a medical device or a safety device. It does not 
 • Listen and talk from anywhere: turn on "Internet" and the two devices connect over the internet, encrypted from one to the other. It stays off until you do.
 • Direct Wi-Fi reaches further than Bluetooth and works without a router. It's off until you turn it on.
 • No more whistling when the two devices are close to each other.
+• No alarm when you end child mode yourself, just a notification.
 • A new Connections screen shows which connection is in use and the pros and cons of each. Drag to choose the order.
 • Install the update on both devices.`,
 	keywords: 'babyphone,baby,monitor,wifi,wlan,audio,video,camera,crying,sleep,toddler,nursery,intercom,parents',
@@ -72,7 +76,7 @@ const REVIEW_NOTES = `Moonwave needs two devices (iPhone or iPad, any mix). Ther
 3. On device B, turn "Video" on to see device A's camera, and hold the button at the bottom ("Hold to talk") to speak through device A.
    "Volume on the child unit" on device B shows device A's volume, and moving the slider changes it. Turn device A's volume all the way down with its buttons, and device B shows a warning with "Turn up" above "Hold to talk".
 4. Lock device B: the sound keeps playing. That is what the audio background mode is for.
-5. Quit the app on device A: after about 10 seconds device B sounds a connection-lost alarm.
+5. Quit the app on device A: after about 10 seconds device B sounds a connection-lost alarm. Holding "Hold to stop" on device A instead ends child mode on purpose, so device B only says that it was stopped.
 6. New in 1.2: tap the status line on either device to open "Connections". It lists Wi-Fi, Bluetooth, Direct Wi-Fi and Internet with a switch each and shows which one is in use. Wi-Fi and Bluetooth are on at first. To see the internet connection, turn on "Internet" there and drag it to the top: after a few seconds the status line says "Internet". Drag Wi-Fi back to the top afterwards. Video is not available over Bluetooth and internet.
 
 The Bluetooth background modes are for the Bluetooth connection between the two units: the child unit stays reachable and the parent unit keeps playing with the screen locked. The app only connects to the other Moonwave device, not to accessories.
@@ -356,8 +360,8 @@ async function reviewDetail() {
 async function attachBuild() {
 	const v = await version();
 	const builds = await call('GET', `/builds?filter[app]=${await appId()}&filter[preReleaseVersion.version]=${VERSION}&sort=-uploadedDate&limit=10`);
-	const ready = builds.data.find((b) => b.attributes.processingState === 'VALID');
-	if (!ready) { console.log('no processed build yet; wait and try again'); return; }
+	const ready = builds.data.find((b) => b.attributes.version === BUILD && b.attributes.processingState === 'VALID');
+	if (!ready) { console.log(`build ${BUILD} isn't processed yet; wait and try again`); return; }
 	await call('PATCH', `/appStoreVersions/${v.id}/relationships/build`, { data: { type: 'builds', id: ready.id } });
 	console.log('attached build', ready.attributes.version);
 }
@@ -392,9 +396,20 @@ async function submit() {
 	console.log('submitted for review');
 }
 
+async function withdraw() {
+	const open = await call('GET', `/apps/${await appId()}/reviewSubmissions?filter[state]=WAITING_FOR_REVIEW,IN_REVIEW,UNRESOLVED_ISSUES&limit=5`);
+	if (open.data.length === 0) { console.log('nothing in review'); return; }
+	for (const s of open.data) {
+		await call('PATCH', `/reviewSubmissions/${s.id}`, {
+			data: { type: 'reviewSubmissions', id: s.id, attributes: { canceled: true } },
+		});
+		console.log('withdrew the submission that was', s.attributes.state);
+	}
+}
+
 const commands = {
 	status, 'bundle-id': bundleId, metadata, 'app-info': appInfoCommand, 'age-rating': ageRating,
-	screenshots, 'review-detail': reviewDetail, build: attachBuild, submit,
+	screenshots, 'review-detail': reviewDetail, build: attachBuild, submit, withdraw,
 };
 const run = commands[process.argv[2]];
 if (!run) {

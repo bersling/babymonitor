@@ -51,13 +51,18 @@ The GitHub repo becomes public before submission: README is the support page, PR
 2. `./release.sh`, and wait until `node asc-store.mjs status` shows the new build as VALID.
 3. `node asc-store.mjs` with `metadata` (creates the version), `review-detail` and `build`. The
    screenshots carry over from the last version; run `screenshots` only when they change.
-4. Ask Daniel, then `node asc-store.mjs submit`.
+4. Ask Daniel, then `node asc-store.mjs submit`. To change something while it waits for review: raise
+   `CURRENT_PROJECT_VERSION`, `./release.sh`, wait for VALID, then `withdraw`, `metadata`, `review-detail`, `build`
+   and `submit`.
 
 | Version | Build | Submitted | What changed |
 |---|---|---|---|
 | 1.0 | 1 | 2026-12-15 | first release |
 | 1.0.1 | 2 | 2026-12-17 | no more howling with both units in one room |
 | 1.1 | 3 | 2026-12-25 | the parent unit shows and sets the child unit's volume |
+| 1.2 | 5 | 2026-12-28 | Bluetooth and internet as further connections, a screen to choose them, really no more howling, no alarm when child mode is ended on purpose (build 4 was withdrawn for that) |
+
+Uploads from April 2027 on need Xcode 27 (iOS 27 SDK). Build 5 was made with the iOS 26.5 SDK.
 
 ## Pairing and encryption
 
