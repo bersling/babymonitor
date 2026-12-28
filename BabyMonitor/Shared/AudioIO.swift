@@ -23,7 +23,7 @@ final class AudioIO {
 	private(set) var alarming = false
 	var isRunning: Bool { engine.isRunning }
 	/// The highest gain that doesn't howl right now; infinite while the other unit is out of earshot.
-	var safeGain: Float { feedback.limit }
+	var safeGain: Float { feedback.isTesting ? .infinity : feedback.limit }
 
 	private var engine = AVAudioEngine()
 	private var voice = AVAudioPlayerNode()

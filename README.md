@@ -110,19 +110,26 @@ the child unit's microphone and the sound goes around, louder each time. While y
 the other way round. iOS echo cancellation doesn't help, because it only removes what the same device
 plays. So each unit looks for its own last 1.5 s of output in the incoming sound (cross-correlation,
 every 85 ms), works out how much of it comes back, and caps its volume so that each round is 12 dB
-quieter. The cap goes up by 2 dB a second once nothing comes back. Three details matter:
+quieter. While something plays and nothing comes back, the cap goes up again, and after a few seconds it's gone.
+What matters:
 
+- It howls at one pitch, on iPhones around 3 kHz, where all of the sound comes back while the average over all pitches
+  looks harmless. So the worst of twelve bands counts. Up to build 3 it was the average, and real phones still howled.
 - The output is shifted up by 8 Hz. Without that, anything that repeats in the room (a fan, a music box, a
   heartbeat app) looks like the unit's own output, and the child would get quieter for no reason.
 - It also compares at walking speeds, because walking in with the phone in your hand changes the pitch
   of the echo.
-- It needs three matches in a row, so a howl lasts about half a second before it's caught. In a room that
-  repeats itself it needs five, and the volume comes back more slowly (under a minute).
+- A match over all pitches has to be there three times in a row, in a room that repeats itself five times. Within one band
+  it has to stay at exactly the same delay for 0.7 s, which crying and voices never do. Then the volume drops for
+  about a second: an echo is gone with it, a music box isn't. The app remembers how loud the music box was, and
+  only checks again when something louder turns up at that pitch.
+- Known limit: a drum loop in the child's room can hide a faint ringing.
 
 `tests/feedback/run.sh` runs the guard on the Mac in a simulated room: crying, speech, hum, music and
-noise, with the units apart, close and walking in. Run it after any change to the guard, with a few
-different `SEED=1`, `SEED=2`, … and once with `--long`. With the units apart nothing may get quieter,
-since that could hide a crying child.
+noise, with the units apart, close, walking in and leaving. "Real phones" is the part that sounds like iPhones do. Run it
+after any change to the guard, with a few different `SEED=1`, `SEED=2`, … and once with `--long`. It takes some ten
+minutes; `ONLY=apart`, `close`, `phones`, `walk` or `leave` runs one part. With the units apart nothing may get
+quieter, since that could hide a crying child.
 
 Child unit's volume (`Child/SystemVolume.swift`): iOS lets an app read the device volume but has no
 official call to set it. The child unit keeps an almost invisible `MPVolumeView` on the screen and moves

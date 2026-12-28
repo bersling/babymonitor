@@ -10,29 +10,36 @@ import Foundation
 ///
 /// So this looks for the unit's own recent output in what comes in. Finding it gives the delay of
 /// the loop and how much of the output makes it back, and from that the highest volume
-/// at which the sound dies out instead of building up. The limit rises again by itself once the
-/// units are apart.
+/// at which the sound dies out instead of building up.
+///
+/// How much makes it back depends on the pitch. Phones are most sensitive around 3 kHz, and there all of it can come
+/// back while the average is far below. It howls at the worst pitch, so that one counts, not the average.
 ///
 /// Everything goes out shifted up by a few hertz. Nobody notices on a voice, but it tells the
 /// unit's own sound from one that just repeats in the room, like a fan, a hum or a melody, and it
-/// keeps the loop from settling on one pitch.
+/// keeps the loop from settling on one pitch. Where that isn't enough, the volume dips for a moment:
+/// an echo gets quieter with it, the room doesn't care.
 final class FeedbackGuard {
 	/// The highest gain that is safe right now. Infinite while there is no loop.
 	private(set) var limit = Float.infinity
+	/// The volume is only down for a moment to find out whether there is a loop.
+	var isTesting: Bool { dip != nil }
 
-	/// How alike the incoming sound and the own output have to be, 0...1.
-	private let threshold: Float = 0.2
+	/// How alike the incoming sound and the own output have to be, 0...1: over all pitches, and within one band.
+	private let threshold: Float = 0.2, bandThreshold: Float = 0.6
+	/// Within one band while there is a loop, to see it early when the volume goes up again.
+	private let knownThreshold: Float = 0.4
 	/// Part of the output that may come back. 0.25 takes 12 dB off every round.
 	private let target: Float = 0.25
+	/// The lowest the limit goes. Far enough for two phones side by side at full volume.
+	private let floor: Float = 0.02
+	private let maxGain: Float = 12
 	/// Incoming sound above this (-17 dB) is a loop building up, even if it repeats itself.
 	private let loud: Float = 0.14
-	/// The lowest the limit goes, so a wrong guess never silences a unit.
-	private let floor: Float = 0.05
-	private let maxGain: Float = 12
-	/// Rise of the limit while nothing comes back, in dB per second.
-	private let release: Float = 2
-	/// The same while it can't tell. Never 0, or a heartbeat app would keep the sound down all night.
-	private let slowRelease: Float = 0.5
+	/// Below this (-70 dB) there's nothing to go by, and below the other (-55 dB) nothing whistles.
+	private let silent: Float = 0.0003, quiet: Float = 0.0018
+	/// While something plays and nothing comes back: wait this long, then rise by this much, in dB per second.
+	private let patience: ClosedRange<Double> = 1.5...4, rise: Float = 10
 	private static let shift = 8.0   // Hz
 	/// Walking up to the other unit raises the pitch of the echo a little, enough to blur the
 	/// comparison. These are the speeds to try, in m/s. Walking away isn't here: it lowers the pitch,
@@ -42,25 +49,51 @@ final class FeedbackGuard {
 	// The comparison runs at half the sample rate, which covers voices and takes half the work.
 	private static let rate = Wire.sampleRate / 2
 	private static let size = 1 << 14
-	private static let window = 4096                              // incoming sound to compare, 0.5 s
-	private static let lags = Int(rate * 0.08)...Int(rate * 1.5)  // one chunk ... a full playback backlog
+	private static let window = 4096                               // incoming sound to compare, 0.5 s
+	private static let lags = Int(rate * 0.1)...Int(rate * 1.53)   // more than a chunk ... a full playback backlog
 	private static let history = window + lags.upperBound
+	/// 150...3900 Hz in twelve bands, as bins of the spectrum.
+	private static let bands: [Range<Int>] = (0..<12).map { b in
+		let edge = { (i: Int) in Int((150 + Double(i) * 312.5) / rate * Double(size)) }
+		return edge(b)..<edge(b + 1)
+	}
 
 	private var heard = History(history)    // what came in
 	private var played = History(history)   // what went out for it, on the same timeline
 	private var shifter = FrequencyShifter(hertz: shift, rate: Wire.sampleRate)
 	private let fft = RealFFT(size: size)
 	private var lastGain: Float = 0
-	private var lastLag: Int?
-	private var hits = 0
-	private var unsure = false   // something matched, but the room may just repeat itself
+	private var clock = 0.0
+
+	private struct Match { var lag: Int; var score: Float; var coupling: Float; var band: Int?; var repeats = false }
+	/// Matches over all pitches and within one band, and how many times in a row they were there.
+	private var wide = Streak(), whistle = Streak()
+	private struct Streak {
+		var first: Match?, last: Match?, hits = 0
+		/// `steady`: at the delay of the first one, not just near the one before.
+		mutating func add(_ match: Match?, steady: Bool) {
+			guard let match = match else { self = Streak(); return }
+			if let near = steady ? first : last, abs(match.lag - near.lag) <= (steady ? 2 : 3), near.band == match.band { hits += 1 } else { hits = 1; first = match }
+			last = match
+		}
+	}
+	/// How much of the output came back at the worst pitch, when the loop was last seen, and how long to wait since.
+	private var loop: (lag: Int, coupling: Float, since: Double, seen: Double, wait: Double, tested: Double)?
+	/// A dip to find out whether a match is an echo or the room repeating itself.
+	private var dip: (match: Match, level: Float, before: Float, until: Double)?
+	/// Until when the output of the last dip is part of the comparison.
+	private var settled = 0.0
+	/// How loud each band was lately, and how loud it was when a match turned out to be the room repeating itself.
+	/// A howl would get louder than that.
+	private var peaks = [Float](repeating: 0, count: 12), harmless = [Float](repeating: 0, count: 12)
 
 	/// Returns `samples` at `gain`, or lower if that would howl.
 	func process(_ samples: [Int16], gain: Float) -> [Float] {
 		let input = samples.map { Float($0) / 32768 }
 		heard.append(input)
-		recover(Double(samples.count) / Wire.sampleRate)
-		look()
+		let seconds = Double(samples.count) / Wire.sampleRate
+		clock += seconds
+		look(seconds, gain)
 
 		var out = shifter.process(input)
 		let from = lastGain, to = min(gain, limit)
@@ -73,60 +106,190 @@ final class FeedbackGuard {
 	}
 
 	/// Nothing came in for a while, between two presses of Talk.
-	func rest(_ seconds: TimeInterval) { recover(seconds) }
-
-	private func recover(_ seconds: TimeInterval) {
-		limit *= pow(10, (unsure ? slowRelease : release) * Float(seconds) / 20)
-		if limit > maxGain { limit = .infinity }
-	}
+	func rest(_ seconds: TimeInterval) { clock += seconds }
 
 	// MARK: looking for the own output
 
-	private struct Match { var lag: Int; var score: Float; var coupling: Float }
+	private func look(_ seconds: Double, _ gain: Float) {
+		let recentSound = heard.values.suffix(Self.window)
+		let loudness = vDSP.rootMeanSquare(recentSound)
+		guard loudness > silent else { wide = Streak(); whistle = Streak(); return }
+		let sounds = Sounds(self)
 
-	private func look() {
-		guard let match = match() else { lastLag = nil; return }
+		for band in Self.bands.indices {
+			// During a dip only the end counts, when a howl in another band has died down too.
+			let fading = dip.map { clock < $0.until - Double($0.match.lag) / Self.rate - 0.3 } ?? false
+			peaks[band] = fading ? 0 : max(peaks[band] * 0.97, sounds.level(band))
+			harmless[band] *= 0.9998   // half in five minutes
+		}
+
+		if let dip = dip {
+			guard clock >= dip.until else { return }
+			self.dip = nil
+			whistle = Streak()
+			// The output was far lower for a while. If about as much came in, the output wasn't the reason.
+			let after = sounds.measure(dip.match)
+			let asMuch = after.coupling > dip.match.coupling * pow(min(gain, dip.before) / limit, 0.7)
+				|| sounds.level(dip.match.band!) > dip.level * 0.5
+			if after.score > dip.match.score * 0.5 && asMuch {
+				limit = dip.before   // there may be a loop at another delay
+				repeating()
+			} else {
+				found(dip.match.coupling, at: dip.match.lag)
+			}
+			return
+		}
+
 		// Three times in a row at the same delay, or it's a coincidence. More in a room that repeats itself.
-		if let last = lastLag, abs(match.lag - last) <= 3 { hits += 1 } else { hits = 1 }
-		if hits >= (unsure ? 5 : 3) { limit = min(limit, max(floor, target / match.coupling)) }
-		lastLag = match.lag
-	}
+		wide.add(sounds.match(mayRepeat: loudness < loud), steady: false)
+		if let match = wide.last, wide.hits >= (match.repeats ? 5 : 3) { found(sounds.worst(match), at: match.lag); return }
 
-	/// The delay at which the incoming sound looks most like the own output, how alike the two are,
-	/// and the part of the output that came back.
-	private func match() -> Match? {
-		let now = recent(at: 0)
-		// Flatten the spectrum of the incoming sound and treat the output the same way. Otherwise a few
-		// strong overtones of a voice drown the rest, and they look alike at any delay.
-		guard let flat = flattening(now) else { return nil }
-		// `played` is still one chunk behind `heard`
-		let behind = heard.count - played.count
-		let output = Reference(fft, played.values.dropFirst(behind) + [Float](repeating: 0, count: behind), flat)
-
-		// A room that repeats itself, with a heartbeat app or a drum loop, looks like its own past just as
-		// much as like the shifted output. The real echo only looks like the output.
-		lazy var past = Reference(fft, heard.values, flat)
-		let mayRepeat = vDSP.rootMeanSquare(heard.values.suffix(Self.window)) < loud
-
-		unsure = false
-		var best: Match?
-		for speed in Self.speeds {
-			let spectrum = (speed == 0 ? now : recent(at: speed)).scaled(flat)
-			let found = output.compare(spectrum)
-			lazy var repeats = blockPeaks(past.compare(spectrum).score)
-			for lag in Self.lags where found.score[lag] > max(threshold, best?.score ?? 0) {
-				if mayRepeat && repeats[lag / Self.block] > found.score[lag] * 0.6 { unsure = true; continue }
-				best = Match(lag: lag, score: found.score[lag], coupling: found.coupling[lag])
+		// A howl is a narrow whistle. Over all pitches it hardly counts, in its own band it's all there is. But two
+		// sounds with a single pitch easily look alike, so here the delay has to stay exactly the same for longer than
+		// the comparison is.
+		whistle.add(loudness > quiet && wide.last == nil && clock > settled ? sounds.whistle(after: whistle.first) : nil, steady: true)
+		if let match = whistle.last, whistle.hits >= 8 {
+			if let loop = loop, abs(match.lag - loop.lag) <= 400 {
+				// As loud as ever after seconds at the lowest volume: that's not an echo.
+				if clock - loop.since > 2.5 && limit <= floor * 4 && match.coupling * limit > 0.7 { limit = .infinity; self.loop = nil; repeating() }
+				else { found(sounds.worst(match), at: match.lag) }
+				return
+			} else if target / match.coupling < min(gain, limit) * 0.7 && min(gain, limit) > floor * 8 {
+				dip = (match, sounds.level(match.band!), limit, clock + Double(2 * match.lag + Self.window) / Self.rate + 0.2)   // twice around
+				limit = max(floor, min(gain, limit) / 100)   // a howl at full strength survives anything less
+				return
 			}
 		}
-		return best
+
+		// Something plays and nothing comes back.
+		guard let loop = loop, clock - loop.seen > loop.wait else { return }
+		// In a quiet room an echo is too faint to tell, so stay well below the point where it would build up.
+		if loudness < quiet && limit * loop.coupling > 0.4 { return }
+		if limit * loop.coupling < 0.7 { limit *= pow(10, rise * Float(seconds) / 20); return }
+		// Here the echo would be easy to see. If it doesn't show for a while, there's no loop any more.
+		self.loop!.tested += seconds
+		if loop.tested > 1.5 { limit = .infinity; self.loop = nil }
+	}
+
+	/// It was the room repeating itself.
+	private func repeating() {
+		whistle = Streak()
+		for band in Self.bands.indices { harmless[band] = max(harmless[band], peaks[band]) }
+		settled = clock + Double(Self.history) / Self.rate
+	}
+
+	private func found(_ coupling: Float, at lag: Int) {
+		// It's still there after another try, so take longer until the next one.
+		let wait = loop.map { clock - $0.seen > $0.wait ? min(patience.upperBound, $0.wait * 1.6) : $0.wait } ?? patience.lowerBound
+		loop = (lag, coupling, loop?.since ?? clock, clock, wait, 0)
+		limit = min(limit, max(floor, target / coupling))
+	}
+
+	/// What came in and what went out, ready to compare.
+	private final class Sounds {
+		private let g: FeedbackGuard, fft: RealFFT
+		private let now: RealFFT.Spectrum, output: RealFFT.Spectrum
+		private let outputSound: [Float]
+		private lazy var past = fft.forward(g.heard.values + [Float](repeating: 0, count: size - history))
+		private var references: [Int: (output: Reference, compared: (score: [Float], coupling: [Float]))] = [:]
+
+		init(_ g: FeedbackGuard) {
+			self.g = g
+			fft = g.fft
+			now = g.recent(at: 0)
+			// `played` is still one chunk behind `heard`
+			let behind = g.heard.count - g.played.count
+			outputSound = Array(g.played.values.dropFirst(behind)) + [Float](repeating: 0, count: behind)
+			output = fft.forward(outputSound + [Float](repeating: 0, count: size - history))
+		}
+
+		private func inBand(_ band: Int) -> (score: [Float], coupling: [Float]) {
+			if let known = references[band] { return known.compared }
+			let reference = Reference(fft, output.only(bands[band]))
+			let compared = reference.compare(now.only(bands[band]))
+			references[band] = (reference, compared)
+			return compared
+		}
+
+		func level(_ band: Int) -> Float {
+			let bins = bands[band]
+			return (vDSP.sumOfSquares(now.re[bins]) + vDSP.sumOfSquares(now.im[bins])).squareRoot()
+		}
+
+		/// The delay at which the incoming sound looks most like the own output, how alike the two are,
+		/// and the part of the output that came back.
+		func match(mayRepeat: Bool) -> Match? {
+			// Flatten the spectrum of the incoming sound and treat the output the same way. Otherwise a few
+			// strong overtones of a voice drown the rest, and they look alike at any delay.
+			guard let flat = g.flattening(now) else { return nil }
+			let reference = Reference(fft, output.scaled(flat))
+			// A room that repeats itself, with a heartbeat app or a drum loop, looks like its own past just as
+			// much as like the shifted output. The real echo only looks like the output.
+			lazy var before = Reference(fft, past.scaled(flat))
+			var best: Match?, unsure = false
+			for speed in speeds {
+				let spectrum = (speed == 0 ? now : g.recent(at: speed)).scaled(flat)
+				let found = reference.compare(spectrum)
+				lazy var repeats = blockPeaks(before.compare(spectrum).score)
+				for lag in lags where found.score[lag] > max(g.threshold, best?.score ?? 0) {
+					if mayRepeat && repeats[lag / block] > found.score[lag] * 0.6 { unsure = true; continue }
+					best = Match(lag: lag, score: found.score[lag], coupling: found.coupling[lag], band: nil)
+				}
+			}
+			best?.repeats = unsure
+			return best
+		}
+
+		/// The same within one band of pitches.
+		func whistle(after first: Match?) -> Match? {
+			var best: Match?
+			let near = g.loop.map { $0.lag - 400...$0.lag + 400 }
+			for band in bands.indices where level(band) > g.harmless[band] * 2 {   // 6 dB
+				let found = inBand(band)
+				for lag in lags where found.score[lag] > max(near?.contains(lag) == true ? g.knownThreshold : g.bandThreshold, best?.score ?? 0) {
+					best = Match(lag: lag, score: found.score[lag], coupling: found.coupling[lag], band: band)
+				}
+			}
+			// The pitch shift makes a steady howl repeat itself every 1/8 s, so it looks alike at several delays.
+			// Stay with the first one as long as it's about as good.
+			if let first = first, let band = first.band, let top = best {
+				let found = inBand(band)
+				let lag = (max(lags.lowerBound, first.lag - 2)...min(lags.upperBound, first.lag + 2)).max { found.score[$0] < found.score[$1] }!
+				if found.score[lag] > top.score * 0.85 { best = Match(lag: lag, score: found.score[lag], coupling: found.coupling[lag], band: band) }
+			}
+			return best
+		}
+
+		/// The same match again with the sound of now.
+		func measure(_ match: Match) -> (score: Float, coupling: Float) {
+			let found: (score: [Float], coupling: [Float])
+			if let band = match.band { found = inBand(band) } else {
+				guard let flat = g.flattening(now) else { return (0, 0) }
+				found = Reference(fft, output.scaled(flat)).compare(now.scaled(flat))
+			}
+			let near = max(lags.lowerBound, match.lag - 16)...min(lags.upperBound, match.lag + 16)
+			let at = near.max { found.score[$0] < found.score[$1] }!
+			return (found.score[at], found.coupling[at])
+		}
+
+		/// How much of the output comes back at the pitch where it's most.
+		func worst(_ match: Match) -> Float {
+			var most = match.coupling
+			for band in bands.indices {
+				var there = match
+				there.band = band
+				let found = measure(there)
+				if found.score > g.bandThreshold { most = max(most, found.coupling) }
+			}
+			return most
+		}
 	}
 
 	private static let block = 128
 	/// The highest score within about 50 ms of each block of 16 ms. A sound that repeats itself also
 	/// looks like the output a little before and after the repeat.
-	private func blockPeaks(_ score: [Float]) -> [Float] {
-		let peaks = stride(from: 0, to: score.count, by: Self.block).map { score[$0..<min($0 + Self.block, score.count)].max()! }
+	private static func blockPeaks(_ score: [Float]) -> [Float] {
+		let peaks = stride(from: 0, to: score.count, by: block).map { score[$0..<min($0 + block, score.count)].max()! }
 		return peaks.indices.map { peaks[max(0, $0 - 3)...min(peaks.count - 1, $0 + 3)].max()! }
 	}
 
@@ -167,9 +330,9 @@ final class FeedbackGuard {
 		let spectrum: RealFFT.Spectrum
 		let energy: [Float]   // running sum
 
-		init(_ fft: RealFFT, _ sound: [Float], _ weight: [Float]) {
+		init(_ fft: RealFFT, _ spectrum: RealFFT.Spectrum) {
 			self.fft = fft
-			spectrum = fft.forward(sound + [Float](repeating: 0, count: size - sound.count)).scaled(weight)
+			self.spectrum = spectrum
 			var sum = [Float](repeating: 0, count: size + 1)
 			for (i, v) in fft.inverse(spectrum).enumerated() { sum[i + 1] = sum[i] + v * v }
 			energy = sum
@@ -179,7 +342,7 @@ final class FeedbackGuard {
 		func compare(_ y: RealFFT.Spectrum) -> (score: [Float], coupling: [Float]) {
 			let alike = fft.inverse(y.correlated(with: spectrum))
 			let loudness = y.energy / Float(size)
-			let quiet = max(energy[size] * 1e-3, .leastNormalMagnitude)
+			let quiet = max(energy[size] * 1e-6, .leastNormalMagnitude)
 			var score = [Float](repeating: 0, count: lags.upperBound + 8), coupling = score
 			for lag in lags {
 				let from = lags.upperBound - lag
@@ -234,6 +397,12 @@ private final class RealFFT {
 
 		func scaled(_ w: [Float]) -> Spectrum {
 			Spectrum(re: vDSP.multiply(re, w), im: vDSP.multiply(im, w))
+		}
+		func only(_ bins: Range<Int>) -> Spectrum {
+			var s = Spectrum(re: [Float](repeating: 0, count: re.count), im: [Float](repeating: 0, count: im.count))
+			s.re.replaceSubrange(bins, with: re[bins])
+			s.im.replaceSubrange(bins, with: im[bins])
+			return s
 		}
 		/// Peaks at `d` when this sound is the other one `d` samples later.
 		func correlated(with o: Spectrum) -> Spectrum {

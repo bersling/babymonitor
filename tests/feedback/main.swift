@@ -115,10 +115,36 @@ func room(loop: Float, gain: Float, direct: Float) -> [Float] {
 	return h.map { $0 * g }
 }
 
+/// The same way with real phones at both ends: small speakers and microphones are most sensitive around 3 kHz, and
+/// that's the pitch they howl at. `peak` is the loop gain in dB there. The average over all pitches is far below it.
+func phones(peak: Float, gain: Float, direct: Float, at pitch: Float = 3100, boost: Float = 18) -> [Float] {
+	var h = room(loop: 0, gain: 1, direct: direct)
+	func biquad(_ b: [Float], _ a: [Float]) {
+		var x1: Float = 0, x2: Float = 0, y1: Float = 0, y2: Float = 0
+		for i in h.indices {
+			let x = h[i], y = (b[0] * x + b[1] * x1 + b[2] * x2 - a[1] * y1 - a[2] * y2) / a[0]
+			x2 = x1; x1 = x; y2 = y1; y1 = y
+			h[i] = y
+		}
+	}
+	let w = 2 * Float.pi * pitch / Float(rate), up = pow(10, boost / 40), alpha = sin(w) / 12
+	biquad([1 + alpha * up, -2 * cos(w), 1 - alpha * up], [1 + alpha / up, -2 * cos(w), 1 - alpha / up])
+	let v = 2 * Float.pi * 450 / Float(rate), beta = sin(v) / 1.4   // no bass from a phone
+	biquad([(1 + cos(v)) / 2, -(1 + cos(v)), (1 + cos(v)) / 2], [1 + beta, -2 * cos(v), 1 - beta])
+	var top: Float = 0
+	for f in stride(from: Float(200), to: 7000, by: 10) {
+		var re: Float = 0, im: Float = 0
+		for i in h.indices { let t = 2 * Float.pi * f * Float(i) / Float(rate); re += h[i] * cos(t); im += h[i] * sin(t) }
+		top = max(top, (re * re + im * im).squareRoot())
+	}
+	let g = pow(10, peak / 20) / gain / top
+	return h.map { $0 * g }
+}
+
 struct Result { var mic: [Float]; var limits: [Float] }
 
 func simulate(_ source: [Float], room h: [Float]?, gain: Float, delay: Int = 6400, ambient: Float = -60,
-              jitter: Bool = false, with g: FeedbackGuard = FeedbackGuard()) -> Result {
+              jitter: Bool = false, ceiling: Float? = nil, with g: FeedbackGuard = FeedbackGuard()) -> Result {
 	var echo = [Float](repeating: 0, count: source.count + 64_000)
 	var mic = [Float](repeating: 0, count: source.count)
 	var r = Result(mic: [], limits: [])
@@ -135,6 +161,11 @@ func simulate(_ source: [Float], room h: [Float]?, gain: Float, delay: Int = 640
 			var wet = [Float](repeating: 0, count: chunk + h.count - 1)
 			h.withUnsafeBufferPointer { p in
 				vDSP_conv(padded, 1, p.baseAddress! + h.count - 1, -1, &wet, 1, vDSP_Length(wet.count), vDSP_Length(h.count))
+			}
+			// A phone protects its speaker, so a howl stops growing well before the microphone overloads.
+			if let ceiling = ceiling {
+				let over = db(wet[0..<chunk]) - ceiling
+				if over > 0 { let g = pow(10, -over / 20); for i in wet.indices { wet[i] *= g } }
 			}
 			for i in 0..<wet.count where at + d + i < echo.count { echo[at + d + i] += wet[i] }
 		}
@@ -192,19 +223,24 @@ for path in CommandLine.arguments.dropFirst() where !path.hasPrefix("-") {
 	sources.append(((path as NSString).lastPathComponent, scaled(a, to: -28)))
 }
 
-print("Apart: the sound must not get quieter")
-for (name, s) in sources {
+/// `ONLY=apart`, `close`, `phones`, `walk` or `leave` runs one part.
+let only = ProcessInfo.processInfo.environment["ONLY"]
+func part(_ name: String) -> Bool { only == nil || only == name }
+
+if part("apart") { print("Apart: the sound must not get quieter") }
+for (name, s) in sources where part("apart") && (ProcessInfo.processInfo.environment["SOUND"] ?? name) == name {
 	for gain in [Float(2), 12] {
 		let r = simulate(s, room: nil, gain: gain)
 		let share = 100 * Float(r.limits.filter { $0 < 0.7 }.count) / Float(r.limits.count)
-		check(share < 0.5 && r.limits.min()! > 0.3, "\(name) \(Int(gain))x", "lowest \(f(100 * r.limits.min()!)) % of the volume, under 70 % for \(f(share)) % of the time")
+		// Something that repeats exactly may get a few short dips, to find out that it's not an echo. A child never.
+		check(["beat", "melody", "heartbeat"].contains(name) ? share < 8 : share < 0.5 && r.limits.min()! > 0.3, "\(name) \(Int(gain))x", "lowest \(f(100 * r.limits.min()!)) % of the volume, under 70 % for \(f(share)) % of the time")
 	}
 }
 
 if CommandLine.arguments.contains("--long") { print(failures == 0 ? "all ok" : "\(failures) failed"); exit(failures == 0 ? 0 : 1) }
 
 // The loop gain is what one round adds at full volume. Above 0 dB it howls without the guard.
-for (loop, direct) in [(Float(-6), Float(6)), (3, 6), (12, 10), (12, 0), (20, 10)] {
+for (loop, direct) in [(Float(-6), Float(6)), (3, 6), (12, 10), (12, 0), (20, 10)] where part("close") {
 	print("Close, loop gain \(Int(loop)) dB, direct sound \(Int(direct)) dB over the echo of the room")
 	for (name, s) in sources.map({ ($0.0, Array($0.1.prefix(60 * rate))) }) {
 		for gain in [Float(2), 12] {   // exact loops right next to the units may swell a little
@@ -212,12 +248,31 @@ for (loop, direct) in [(Float(-6), Float(6)), (3, 6), (12, 10), (12, 0), (20, 10
 			let r = simulate(s, room: room(loop: loop, gain: gain, direct: direct), gain: gain, jitter: true)
 			let skip = 3 * rate
 			let extra = db(r.mic[skip...]) - db(clean.mic[skip...])
-			check(extra < (["beat", "melody"].contains(name) ? 12 : 6), "\(name) \(Int(gain))x", "\(f(extra)) dB louder than the room itself, volume at \(f(100 * quantile(r.limits, 0.5))) %")
+			// A hum hides the echo for longer, so it swells for a moment when a higher volume is tried.
+			check(extra < (["beat", "melody", "hum"].contains(name) ? 12 : 6), "\(name) \(Int(gain))x", "\(f(extra)) dB louder than the room itself, volume at \(f(100 * quantile(r.limits, 0.5))) %")
 		}
 	}
 }
 
-for speed in [Float(0.5), 1, 1.5] {
+/// How loud it gets next to the source alone, and what the pitch of the howl adds.
+func howling(_ peak: Float, _ sources: [(String, [Float])], delay: Double = 0.3) {
+	for (name, s) in sources where (ProcessInfo.processInfo.environment["SOUND"] ?? name) == name {
+		let sound = Array(s.prefix(30 * rate))
+		let r = simulate(sound, room: phones(peak: peak, gain: 2, direct: 6), gain: 2, delay: Int(delay * Double(rate)), ceiling: -28)
+		// Whistling in the gaps shows best: the quietest tenth of the time.
+		func quiet(_ a: [Float]) -> Float { quantile(stride(from: 4 * rate, to: a.count - 1600, by: 1600).map { db(a[$0..<$0 + 1600]) }, 0.1) }
+		let clean = simulate(sound, room: nil, gain: 2)
+		let gaps = quiet(r.mic) - quiet(clean.mic), extra = db(r.mic[(4 * rate)...]) - db(clean.mic[(4 * rate)...])
+		// Well below the sound itself nobody hears it.
+		// A drum loop may hide a faint ringing.
+		check((gaps < (name == "beat" ? 20 : 10) || quiet(r.mic) < db(clean.mic[(4 * rate)...]) - 18) && extra < 6, name, "\(f(extra)) dB louder than the room itself, in the gaps \(f(gaps)) dB, volume at \(f(100 * quantile(r.limits, 0.5))) %")
+	}
+}
+for peak in [Float(3), 8, 15, 25] where part("phones") {
+	print("Real phones close, loop gain \(Int(peak)) dB around 3 kHz")
+	howling(peak, sources + [("quiet cry", sources[0].1.map { $0 * 0.1 })])
+}
+for speed in [Float(0.5), 1, 1.5] where part("walk") {
 	print("Walking in at \(speed) m/s, loop gain 12 dB at 0.5 m")
 	for (name, s) in sources {
 		let sound = Array(s.prefix(25 * rate))
@@ -227,14 +282,16 @@ for speed in [Float(0.5), 1, 1.5] {
 	}
 }
 
-print("Leaving the room: the volume must come back")
-for (name, s) in sources {
+if part("leave") { print("Leaving the room: the volume must come back") }
+for (name, s) in sources where part("leave") {
 	let g = FeedbackGuard()
 	_ = simulate(Array(s.prefix(20 * rate)), room: room(loop: 12, gain: 2, direct: 6), gain: 2, with: g)
 	let before = g.limit / 2
-	let r = simulate(s + s, room: nil, gain: 2, with: g)
+	// Nothing changes while it's silent. What counts is how soon a cry is loud again.
+	if name == "silence" { _ = simulate(s, room: nil, gain: 2, with: g) }
+	let r = simulate(name == "silence" ? sources[0].1 : s + s, room: nil, gain: 2, with: g)
 	let seconds = Float(r.limits.firstIndex { $0 > 0.9 } ?? 100_000) * Float(chunk) / Float(rate)
-	check(seconds < 60, name, "from \(f(100 * before)) % to 90 % in \(f(seconds)) s")
+	check(seconds < (["beat", "melody"].contains(name) ? 15 : 10), name == "silence" ? "silence, then cry" : name, "from \(f(100 * before)) % to 90 % in \(f(seconds)) s")
 }
 
 print(failures == 0 ? "all ok" : "\(failures) failed")

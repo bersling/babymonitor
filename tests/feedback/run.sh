@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests Shared/FeedbackGuard.swift on this Mac against a simulated room. Takes about two minutes.
+# Tests Shared/FeedbackGuard.swift on this Mac against a simulated room. Takes some ten minutes; `ONLY=apart` and the like run one part.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 mkdir -p build/feedback

@@ -54,6 +54,7 @@ Moonwave is a convenience, not a medical device or a safety device. It does not 
 	whatsNew: `• When the Wi-Fi fails or keeps the devices apart, Bluetooth takes over nearby.
 • Listen and talk from anywhere: turn on "Internet" and the two devices connect over the internet, encrypted from one to the other. It stays off until you do.
 • Direct Wi-Fi reaches further than Bluetooth and works without a router. It's off until you turn it on.
+• No more whistling when the two devices are close to each other.
 • A new Connections screen shows which connection is in use and the pros and cons of each. Drag to choose the order.
 • Install the update on both devices.`,
 	keywords: 'babyphone,baby,monitor,wifi,wlan,audio,video,camera,crying,sleep,toddler,nursery,intercom,parents',

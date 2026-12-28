@@ -564,7 +564,8 @@ final class ParentUnit: ObservableObject {
 		decoder = Voice.Decoder()
 		// The internet delivers less evenly.
 		playback.cushion = pipe.route == .internet ? 0.5 : pipe.route == .bluetooth ? 0.3 : 0.2
-		playback.maxDelay = pipe.route == .internet ? 2 : 1
+		// Not more, or the echo of a unit in earshot comes back later than `FeedbackGuard` looks for it.
+		playback.maxDelay = 1.1
 		sendCommand()
 	}
 
