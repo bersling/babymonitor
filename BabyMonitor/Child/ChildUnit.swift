@@ -169,7 +169,7 @@ final class ChildUnit: ObservableObject {
 
 	private func lookForRelay() {
 		guard running else { return }
-		Relay.look(routes.on.contains(Route.internet.rawValue)) { [weak self] in
+		Relay.look(routes.on.contains(Route.internet.rawValue), trouble: relay == .unreachable) { [weak self] in
 			guard let self = self else { return }
 			self.objectWillChange.send()
 			self.openRoutes()

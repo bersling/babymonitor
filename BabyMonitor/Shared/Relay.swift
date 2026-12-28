@@ -5,7 +5,16 @@ import Foundation
 /// See `relay/` for the program itself.
 enum Relay {
 	/// Names the relay, so that it can move without an app update.
-	private static let directory = URL(string: "https://raw.githubusercontent.com/bersling/babymonitor/main/relay.json")!
+	private static let directory: URL = {
+		#if DEBUG
+		if let text = testFile, let url = URL(string: text) { return url }
+		#endif
+		return URL(string: "https://raw.githubusercontent.com/bersling/babymonitor/main/relay.json")!
+	}()
+	#if DEBUG
+	/// Another place for relay.json, looked at every 5 s.
+	private static let testFile = ProcessInfo.processInfo.environment["BABYPHONE_RELAY_FILE"]
+	#endif
 	private struct Entry: Decodable { var url: String? }
 
 	private(set) static var base: URL? = {
@@ -15,27 +24,34 @@ enum Relay {
 		return UserDefaults.standard.string(forKey: "relay").flatMap(address)
 	}() { didSet { Route.relayKnown = base != nil } }
 	private static var lastLook = Date.distantPast
+	private static var lookFailed = false
 
 	private static func address(_ text: String) -> URL? {
 		guard let url = URL(string: text), url.scheme == "wss", url.host != nil else { return nil }
 		return url
 	}
 
-	/// Main queue. Looks up where the relay is, at most every ten minutes, and calls `changed` if it moved.
-	/// With the internet route off it asks nobody and goes by what it knew.
-	static func look(_ on: Bool, changed: @escaping () -> Void) {
+	/// Main queue. Looks up where the relay is and calls `changed` if it moved: every ten minutes, or every two
+	/// when that may be what's wrong (`trouble`). With the internet route off it asks nobody and goes by what it knew.
+	static func look(_ on: Bool, trouble: Bool, changed: @escaping () -> Void) {
 		Route.relayKnown = base != nil
 		guard on else { return }
 		#if DEBUG
 		if ProcessInfo.processInfo.environment["BABYPHONE_RELAY"] != nil { return }
 		#endif
-		guard Date().timeIntervalSince(lastLook) > 600 else { return }
+		var wait: TimeInterval = trouble || lookFailed ? 120 : 600
+		#if DEBUG
+		if testFile != nil { wait = 5 }
+		#endif
+		guard Date().timeIntervalSince(lastLook) > wait else { return }
 		lastLook = Date()
 		let request = URLRequest(url: directory, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
 		URLSession.shared.dataTask(with: request) { data, response, _ in
-			guard (response as? HTTPURLResponse)?.statusCode == 200, let data = data,
-			      let entry = try? JSONDecoder().decode(Entry.self, from: data) else { return }
+			let entry = (response as? HTTPURLResponse)?.statusCode == 200
+				? data.flatMap { try? JSONDecoder().decode(Entry.self, from: $0) } : nil
 			DispatchQueue.main.async {
+				lookFailed = entry == nil
+				guard let entry = entry else { return }
 				let found = entry.url.flatMap(address)
 				guard found != base else { return }
 				UserDefaults.standard.set(found?.absoluteString, forKey: "relay")

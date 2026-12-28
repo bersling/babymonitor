@@ -490,7 +490,7 @@ final class ParentUnit: ObservableObject {
 	/// Every second and whenever something changed. `chain` decides what to do.
 	private func connect() {
 		guard running else { return }
-		Relay.look(routes.on.contains(Route.internet.rawValue)) { [weak self] in
+		Relay.look(routes.on.contains(Route.internet.rawValue), trouble: link != .live) { [weak self] in
 			self?.objectWillChange.send()
 			self?.connect()
 		}
