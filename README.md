@@ -31,6 +31,8 @@ Parent unit (iPhone):
   if the app is in the background. One long cry counts as one event (30 s of quiet separates events).
 - **Connection-lost alarm**: no audio for 10 s brings up a beeping siren, vibration and a notification.
   It stops by itself when sound comes back. "Silence alarm" stops the beeping and leaves the red banner up.
+  When someone ends child mode with "Hold to stop", the parent unit gets a normal notification and no siren. An app that's
+  swiped away, a crash or an empty battery still sounds the alarm.
 - Keeps running with the phone locked. The audio engine stays on the whole time, even when it only
   plays silence, because that is what keeps iOS from suspending the app.
 - Video on or off, with a rotate button. Video pauses while the phone is locked.
@@ -269,6 +271,8 @@ Simulators have no volume slider either, and always report 60 %. `SIMCTL_CHILD_B
 child unit starts with a pretend volume that can be changed. Add `SIMCTL_CHILD_BABYPHONE_VOLUME_FIXED=1` for
 one that ignores the parent. `SIMCTL_CHILD_BABYPHONE_VOLUME_TEST=0.6` on the parent unit sets the child
 unit's volume 15 s after connecting. Whether the real volume follows only shows on a real device.
+
+`SIMCTL_CHILD_BABYPHONE_STOP_TEST=12` ends child mode after 12 s, as if someone had held "Hold to stop".
 
 Connections: `tests/connections/run.sh` tests on this Mac which route is picked, the encryption, the compressed sound
 and the pairing code. In simulators, `SIMCTL_CHILD_BABYPHONE_ROUTES=internet,wifi,-direct` starts either unit with this

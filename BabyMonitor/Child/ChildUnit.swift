@@ -118,7 +118,9 @@ final class ChildUnit: ObservableObject {
 		timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.watchdog() }
 	}
 
-	func stop() {
+	/// `onPurpose`: someone ended child mode. The parent units hear about it, or they'd sound the alarm.
+	func stop(onPurpose: Bool = false) {
+		guard running else { return }
 		running = false
 		timer?.invalidate()
 		NotificationCenter.default.removeObserver(self)
@@ -130,7 +132,9 @@ final class ChildUnit: ObservableObject {
 		listener = nil
 		relayHost.run(key: nil)
 		bluetoothHost.run(key: nil)
-		net.async { self.peers.values.forEach { $0.pipe.cancel() } }
+		if onPurpose { broadcastStatus(stopped: true) }
+		// The goodbye needs a moment to get out. Parent units hang up by themselves once they have it.
+		net.asyncAfter(deadline: .now() + (onPurpose ? 2 : 0)) { self.peers.values.forEach { $0.pipe.cancel() } }
 		parents = 0
 	}
 
@@ -281,16 +285,17 @@ final class ChildUnit: ObservableObject {
 
 	@objc private func batteryChanged() { broadcastStatus() }
 
-	private func status() -> Data {
+	private func status(stopped: Bool = false) -> Data {
 		let device = UIDevice.current
 		let status = ChildStatus(name: name, battery: device.batteryLevel,
 		                         charging: device.batteryState == .charging || device.batteryState == .full,
-		                         videoOn: videoOn, videoError: videoError, volume: volume, routes: routes, trouble: trouble)
+		                         videoOn: videoOn, videoError: videoError, volume: volume, routes: routes, trouble: trouble,
+		                         stopped: stopped ? true : nil)
 		return (try? JSONEncoder().encode(status)) ?? Data()
 	}
 
-	private func broadcastStatus() {
-		let body = status()
+	private func broadcastStatus(stopped: Bool = false) {
+		let body = status(stopped: stopped)
 		net.async { self.peers.values.forEach { $0.pipe.send(.status, body) } }
 	}
 

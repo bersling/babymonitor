@@ -19,6 +19,7 @@ struct ParentView: View {
 			VStack(spacing: 16) {
 				header
 				if unit.lostAlarm { lostBanner }
+				if unit.link == .stopped && !refused { stoppedCard }
 				if let problem = unit.problem {
 					Text(problem).foregroundColor(.red).font(.callout).frame(maxWidth: .infinity, alignment: .leading)
 				}
@@ -190,6 +191,16 @@ struct ParentView: View {
 		.card()
 	}
 
+	private var stoppedCard: some View {
+		VStack(alignment: .leading, spacing: 8) {
+			Label("\(unit.childName) was stopped", systemImage: "moon.zzz.fill").font(.headline)
+			Text("Child mode was ended there, so you won't hear anything. Moonwave connects by itself when it's started again.")
+				.font(.callout).foregroundColor(.secondary)
+		}
+		.frame(maxWidth: .infinity, alignment: .leading)
+		.card()
+	}
+
 	private var childMenu: some View {
 		Menu {
 			if unit.pairings.count > 1 {
@@ -217,6 +228,7 @@ struct ParentView: View {
 		case .live: return .green
 		case .connecting, .searching: return .yellow
 		case .lost: return unit.lostAlarm ? .red : .yellow
+		case .stopped: return .gray
 		}
 	}
 
@@ -228,6 +240,7 @@ struct ParentView: View {
 		case .connecting: return "Connecting…"
 		case .searching: return "Looking for \(unit.childName)…"
 		case .lost: return unit.lostAlarm ? "Connection lost" : "Reconnecting…"
+		case .stopped: return "Stopped"
 		}
 	}
 

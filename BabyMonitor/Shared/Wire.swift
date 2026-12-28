@@ -92,6 +92,7 @@ struct ChildStatus: Codable {
 	var volume: Float?      // 0...1, the child unit's own volume; versions up to 1.0.1 don't send it
 	var routes: RouteChoice?   // versions up to 1.1 don't send it
 	var trouble: [String: String]?   // routes that don't work on the child unit right now, and why
+	var stopped: Bool?      // goodbye: someone ended child mode; versions up to 1.2 just go silent
 }
 
 struct ParentCommand: Codable {

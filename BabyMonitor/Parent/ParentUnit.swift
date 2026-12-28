@@ -8,7 +8,8 @@ import UserNotifications
 /// raises an alarm when the child gets loud or the link goes quiet, and sends
 /// your voice to the child unit while you hold Talk.
 final class ParentUnit: ObservableObject {
-	enum Link: Equatable { case searching, connecting, live, lost }
+	/// `stopped`: someone ended child mode on the child unit, so the silence is no reason for an alarm.
+	enum Link: Equatable { case searching, connecting, live, lost, stopped }
 	enum Mode: String, CaseIterable { case always, onNoise }
 
 	/// A child unit that is on the network right now.
@@ -423,10 +424,10 @@ final class ParentUnit: ObservableObject {
 
 		let silentFor = now.timeIntervalSince(lastAudio)
 		connect()
-		let nowStuck = link != .live && now.timeIntervalSince(offlineSince) > stuckAfter
+		let nowStuck = link != .live && link != .stopped && now.timeIntervalSince(offlineSince) > stuckAfter
 		if nowStuck != stuck { stuck = nowStuck }
 
-		if everLive && silentFor > lostAfter {
+		if everLive && link != .stopped && silentFor > lostAfter {
 			if link != .lost { link = .lost }
 			if !lostAlarm {
 				lostAlarm = true
@@ -511,7 +512,7 @@ final class ParentUnit: ObservableObject {
 		bluetooth.run(routes.has(.bluetooth) && current != nil && !better && chain.route != .bluetooth,
 		              keys: Dictionary(pairings.map { ($0.id, $0.key) }, uniquingKeysWith: { $1 }))
 		chain.tick()
-		if link != .live && link != .lost {
+		if link != .live && link != .lost && link != .stopped {
 			let now = chain.isTrying ? Link.connecting : .searching
 			if link != now { link = now }
 		}
@@ -590,6 +591,7 @@ final class ParentUnit: ObservableObject {
 			if foreground && wantsVideo { frame = UIImage(data: body) }
 		case .status:
 			if let status = try? JSONDecoder().decode(ChildStatus.self, from: body) {
+				if status.stopped == true { childStopped(); return }
 				if status.volume != self.status?.volume { volumeStuck = false }
 				self.status = status
 				if let theirs = status.routes, theirs.changed > routes.changed { apply(theirs) }
@@ -600,6 +602,16 @@ final class ParentUnit: ObservableObject {
 			}
 		case .command, .talk, .talkOpus: break
 		}
+	}
+
+	/// Said once and without the siren. From here on it keeps looking, and `audio` picks up when child mode starts again.
+	private func childStopped() {
+		lostAlarm = false
+		playback.setAlarm(false)
+		link = .stopped
+		stuck = false
+		chain.reset()   // nothing that was still on its way counts any more
+		notify("\(childName) was stopped", "Child mode was ended there, so you won't hear anything until it's started again.")
 	}
 
 	private func audio(_ samples: [Int16]) {

@@ -29,6 +29,12 @@ struct ChildView: View {
 			unit.start()
 			editingName = unit.name
 			lastTouch = Date()
+			#if DEBUG
+			// Simulators can't hold a button: `SIMCTL_CHILD_BABYPHONE_STOP_TEST=12 xcrun simctl launch …`
+			if let seconds = ProcessInfo.processInfo.environment["BABYPHONE_STOP_TEST"].flatMap(Double.init) {
+				DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { leave() }
+			}
+			#endif
 		}
 		.onDisappear {
 			unit.stop()
@@ -99,9 +105,14 @@ struct ChildView: View {
 				.font(.footnote)
 				.foregroundColor(.secondary)
 				.padding(10)
-				.onLongPressGesture(minimumDuration: 2) { role = nil }
+				.onLongPressGesture(minimumDuration: 2) { leave() }
 		}
 		.padding()
+	}
+
+	private func leave() {
+		unit.stop(onPurpose: true)
+		role = nil
 	}
 
 	private var routesText: String {
