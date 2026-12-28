@@ -19,7 +19,7 @@ How it gets from one device to the other depends on the connections you have tur
 in use:
 
 - **Wi-Fi**, **direct Wi-Fi** and **Bluetooth**: directly from one device to the other.
-- **Internet**: through a relay, a small server run by the developer that joins the two devices. What passes through
+- **Internet**, off until you turn it on: through a relay, a small server run by the developer that joins the two devices. What passes through
   is encrypted from one device to the other with the pairing key, which the relay doesn't have. It can see the IP
   addresses, when and how much is sent, and a room name made from the pairing key that says nothing about you. It
   stores none of this and keeps no log of it. To find the relay, the app reads a small file from GitHub, which sees
@@ -52,7 +52,7 @@ That list is not saved.
 - **Camera**: the child unit, only while a parent unit has video on. The parent unit, to scan the
   child unit's pairing code.
 - **Local network**: to find the other device and connect to it.
-- **Bluetooth**: only if you turn on the Bluetooth connection.
+- **Bluetooth**: to connect to the other device when the Wi-Fi doesn't work. You can turn it off in the app.
 - **Notifications**: the parent unit tells you about noise and a lost connection while it runs in
   the background. Notifications are created on the device itself and are not sent through any server.
 

@@ -327,13 +327,12 @@ do {
 // MARK: the choice
 
 do {
-	Route.relayKnown = true
 	let fresh = RouteChoice()
-	check("Wi-Fi and internet are on at first", fresh.routes == [.wifi, .internet])
+	check("Wi-Fi and Bluetooth are on at first, the internet isn't", fresh.routes == [.wifi, .bluetooth])
 	check("Bluetooth comes second", fresh.all == [.wifi, .bluetooth, .direct, .internet], fresh.text)
 	let old = RouteChoice(text: "wifi,direct,bluetooth,internet", changed: 5)
 	check("an order someone chose stays", old.all == [.wifi, .direct, .bluetooth, .internet], old.text)
-	let moved = fresh.setting(.bluetooth, true).ordered([.internet, .bluetooth, .wifi, .direct])
+	let moved = fresh.setting(.internet, true).ordered([.internet, .bluetooth, .wifi, .direct])
 	check("the order counts", moved.routes == [.internet, .bluetooth, .wifi] && moved.changed > fresh.changed)
 	var code = PairingCode.random(name: "Tom & Ida")
 	check("an unchanged choice isn't in the code", !code.text.contains("&c="))
@@ -342,10 +341,7 @@ do {
 	let future = RouteChoice(text: "wifi,-satellite,internet", changed: 5)
 	check("a route from the future keeps its place", future.setting(.direct, true).ordered([.internet, .wifi, .direct, .bluetooth]).text == "internet,-satellite,wifi,direct,-bluetooth",
 	      future.setting(.direct, true).ordered([.internet, .wifi, .direct, .bluetooth]).text)
-	check("never empty", fresh.setting(.wifi, false).setting(.internet, false).routes == [.wifi])
-	Route.relayKnown = false
-	check("no relay, no internet route", fresh.routes == [.wifi] && !fresh.all.contains(.internet))
-	check("it comes back with the relay", { Route.relayKnown = true; return fresh.setting(.direct, true).routes == [.wifi, .direct, .internet] }())
+	check("never empty", fresh.setting(.wifi, false).setting(.bluetooth, false).routes == [.wifi])
 	let card = Bluetooth.card(key, 0x1234)
 	let found = Bluetooth.read(card, ["x": otherKey, "a": key])
 	check("a Bluetooth card is recognised with the right key only", found?.id == "a" && found?.psm == 0x1234 && Bluetooth.read(card, ["x": otherKey]) == nil && Bluetooth.card(key, 0x1234) != card)

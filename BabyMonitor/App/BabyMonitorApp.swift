@@ -53,8 +53,6 @@ struct RolePicker: View {
 	@Binding var role: Role?
 	/// The unit that starts next loads it.
 	@State private var routes = RouteChoice.load()
-	/// Whether there's an internet route to show.
-	@State private var relayKnown = Route.relayKnown
 	@State private var showConnections = ConnectionsView.openAtLaunch
 	private let isPad = UIDevice.current.userInterfaceIdiom == .pad
 
@@ -71,18 +69,10 @@ struct RolePicker: View {
 		}
 		.padding()
 		.frame(maxWidth: 520)
-		.animation(.default, value: relayKnown)
 		.sheet(isPresented: $showConnections) {
 			ConnectionsView(choice: routes, connected: false, other: "other device",
 			                state: { routes.has($0) ? "On" : "Off" }, inUse: { _ in false },
 			                set: { change(routes.setting($0, $1)) }, move: { change(routes.ordered($0)) })
-		}
-		.task {
-			while !Task.isCancelled {
-				Relay.look(routes.on.contains(Route.internet.rawValue), trouble: false) { relayKnown = Route.relayKnown }
-				relayKnown = Route.relayKnown
-				try? await Task.sleep(nanoseconds: 5_000_000_000)
-			}
 		}
 	}
 

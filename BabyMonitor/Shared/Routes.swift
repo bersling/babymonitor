@@ -21,10 +21,6 @@ enum Route: String, CaseIterable {
 		}
 	}
 
-	/// The internet route needs a relay. Until there is one, the app doesn't mention it.
-	static var relayKnown = false
-	static var usable: [Route] { allCases.filter { $0 != .internet || relayKnown } }
-
 	/// Enough for pictures and uncompressed sound.
 	var isFast: Bool { self == .wifi || self == .direct }
 
@@ -43,7 +39,7 @@ enum Route: String, CaseIterable {
 		case .wifi: return "Both units on the same network. A phone's hotspot counts too."
 		case .bluetooth: return "From device to device, a room or two. Sound only."
 		case .direct: return "From device to device without a router, like AirDrop."
-		case .internet: return "From anywhere, also on mobile data. Sound only."
+		case .internet: return "From anywhere, also on mobile data. Sound only. Turn it on before you leave."
 		}
 	}
 
@@ -66,7 +62,7 @@ enum Route: String, CaseIterable {
 		]
 		case .bluetooth: return [
 			"Needs no network and no internet",
-			"Works with Wi-Fi switched off",
+			"Takes over by itself when the Wi-Fi fails",
 			"Uses less battery than direct Wi-Fi",
 		]
 		case .direct: return [
@@ -128,7 +124,8 @@ struct RouteChoice: Codable, Equatable {
 	/// When someone last changed it, in seconds since 1970. 0 for never.
 	private(set) var changed: Int
 
-	init(order: [String] = Route.allCases.map(\.rawValue), on: Set<String> = [Route.wifi.rawValue, Route.internet.rawValue], changed: Int = 0) {
+	/// At first nothing leaves the home: the internet is for those who turn it on.
+	init(order: [String] = Route.allCases.map(\.rawValue), on: Set<String> = [Route.wifi.rawValue, Route.bluetooth.rawValue], changed: Int = 0) {
 		var seen = Set<String>()
 		self.order = (order + Route.allCases.map(\.rawValue)).filter { seen.insert($0).inserted }
 		self.on = on
@@ -136,7 +133,7 @@ struct RouteChoice: Codable, Equatable {
 	}
 
 	/// All routes of this version in the chosen order, on or off.
-	var all: [Route] { order.compactMap(Route.init).filter(Route.usable.contains) }
+	var all: [Route] { order.compactMap(Route.init) }
 
 	/// The ones to try, in this order. Never empty, or the units could not find each other any more.
 	var routes: [Route] {
@@ -153,7 +150,7 @@ struct RouteChoice: Codable, Equatable {
 	}
 
 	func ordered(_ routes: [Route]) -> RouteChoice {
-		// Names this version doesn't know or show keep their place.
+		// Names this version doesn't know keep their place.
 		var next = routes.map(\.rawValue).makeIterator()
 		let moved = Set(routes.map(\.rawValue))
 		return RouteChoice(order: order.map { moved.contains($0) ? next.next() ?? $0 : $0 }, on: on, changed: later)
@@ -162,7 +159,7 @@ struct RouteChoice: Codable, Equatable {
 	/// Later than the last change even if that came from a unit whose clock is ahead.
 	private var later: Int { max(Int(Date().timeIntervalSince1970), changed + 1) }
 
-	/// For the pairing code: `wifi,-bluetooth,-direct,internet`, with a minus for the ones that are off.
+	/// For the pairing code: `wifi,bluetooth,-direct,-internet`, with a minus for the ones that are off.
 	var text: String { order.map { on.contains($0) ? $0 : "-" + $0 }.joined(separator: ",") }
 
 	init(text: String, changed: Int) {

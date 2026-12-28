@@ -18,7 +18,7 @@ docker build -t moonwave-relay . && docker run -p 127.0.0.1:8090:8090 moonwave-r
 ```
 
 The app reads the relay's address from `relay.json` at the top of this repo: `{ "url": "wss://relay.example.com" }`.
-Empty means there is none, and the app doesn't offer the internet connection. It has to be `wss://`.
+Empty means there is none, and the app says so when someone turns the internet connection on. It has to be `wss://`.
 
 To move the relay, start it in the new place, change `relay.json` on `main`, and stop the old one half an hour later. No
 app update is needed: running units look at the file every ten minutes, or every two while they can't connect, and GitHub

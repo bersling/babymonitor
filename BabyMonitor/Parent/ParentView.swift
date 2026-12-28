@@ -46,12 +46,6 @@ struct ParentView: View {
 			ConnectionsView(choice: unit.routes, connected: unit.link == .live, other: "child unit",
 			                state: unit.state, inUse: { unit.link == .live && unit.route == $0 }, set: unit.setRoute, move: unit.setOrder)
 		})
-		.alert("Now also over the internet", isPresented: $unit.announceInternet) {
-			Button("OK") {}
-			Button("Turn off") { unit.setRoute(.internet, false) }
-		} message: {
-			Text("When Wi-Fi doesn't work, Moonwave now connects over the internet. It's end-to-end encrypted, so nobody can listen in.")
-		}
 		.onAppear { unit.start() }
 		.onDisappear { unit.stop() }
 		.onChange(of: scenePhase) { unit.setForeground($0 == .active) }

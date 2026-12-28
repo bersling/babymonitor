@@ -31,8 +31,6 @@ final class ParentUnit: ObservableObject {
 	@Published private(set) var onNetwork = true
 	/// This device has internet, over whatever.
 	@Published private(set) var online = true
-	/// Moonwave used to promise that nothing goes through a server. Whoever paired back then hears about it once.
-	@Published var announceInternet = false
 	/// Child units in Bluetooth reach, and what's wrong with Bluetooth here.
 	@Published private(set) var nearby: Set<String> = []
 	@Published private(set) var bluetoothProblem: String?
@@ -135,7 +133,6 @@ final class ParentUnit: ObservableObject {
 		wantsVideo = d.bool(forKey: "parent.video")
 		target = d.string(forKey: "parent.child")
 		pairings = Vault.read("parent").flatMap { try? JSONDecoder().decode([PairingCode].self, from: $0) } ?? []
-		if d.object(forKey: "parent.internetTold") == nil { d.set(pairings.isEmpty, forKey: "parent.internetTold") }
 		chain.canTry = { [weak self] in self?.canTry($0) ?? false }
 		chain.open = { [weak self] in self?.open($0) }
 		chain.onReady = { [weak self] pipe in self?.sendCommand(on: pipe, trying: true) }
@@ -361,6 +358,7 @@ final class ParentUnit: ObservableObject {
 			return "Not found. Both units need it on and a room or two between them at most."
 		case .internet:
 			if !online { return "This device is offline." }
+			if let missing = Relay.missing { return missing }
 			switch chain.reasons[route] {
 			case SocketCarrier.nobodyThere?: return "\(childName) isn't online. Moonwave has to be open there, with internet switched on."
 			case let reason?: return reason
@@ -374,7 +372,7 @@ final class ParentUnit: ObservableObject {
 		switch route {
 		case .wifi, .direct: return finds(route) ? "Ready" : "Not found right now"
 		case .bluetooth: return bluetoothProblem ?? trouble.map { "On the child unit: \($0)" } ?? "On standby"
-		case .internet: return !online ? "This device is offline." : trouble == nil ? "Ready" : "The child unit can't reach the relay."
+		case .internet: return !online ? "This device is offline." : Relay.missing ?? (trouble == nil ? "Ready" : "The child unit can't reach the relay.")
 		}
 	}
 
@@ -493,10 +491,6 @@ final class ParentUnit: ObservableObject {
 		Relay.look(routes.on.contains(Route.internet.rawValue), trouble: link != .live) { [weak self] in
 			self?.objectWillChange.send()
 			self?.connect()
-		}
-		if routes.has(.internet) && !UserDefaults.standard.bool(forKey: "parent.internetTold") {
-			UserDefaults.standard.set(true, forKey: "parent.internetTold")
-			announceInternet = !demo
 		}
 		// A key that doesn't match can't connect, so don't try.
 		let here = found.filter { child in pairings.contains { $0.id == child.id && $0.check == child.check } }

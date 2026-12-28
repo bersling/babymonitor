@@ -187,7 +187,9 @@ final class ChildUnit: ObservableObject {
 	private var trouble: [String: String] {
 		var list: [String: String] = [:]
 		if routes.has(.bluetooth), let problem = bluetoothProblem { list[Route.bluetooth.rawValue] = problem }
-		if routes.has(.internet) {
+		if routes.has(.internet), let missing = Relay.missing {
+			list[Route.internet.rawValue] = missing
+		} else if routes.has(.internet) {
 			switch relay {
 			case .unreachable: list[Route.internet.rawValue] = "This device can't reach the relay. Is it online?"
 			case .connecting: list[Route.internet.rawValue] = "Connecting to the relay…"

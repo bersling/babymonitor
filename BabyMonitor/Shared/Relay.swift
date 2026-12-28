@@ -22,10 +22,11 @@ enum Relay {
 		if let text = ProcessInfo.processInfo.environment["BABYPHONE_RELAY"] { return URL(string: text) }
 		#endif
 		return UserDefaults.standard.string(forKey: "relay").flatMap(address)
-	}() { didSet { Route.relayKnown = base != nil } }
+	}()
 	private static var lastLook = Date.distantPast
 	private static var lookFailed = false
-	/// Of whoever asked last: the role may get picked while the home screen's look is still under way.
+	private static var looked = false
+	/// Of whoever asked last: a unit may stop and another one start while a look is under way.
 	private static var changed: () -> Void = {}
 
 	private static func address(_ text: String) -> URL? {
@@ -34,9 +35,8 @@ enum Relay {
 	}
 
 	/// Main queue. Looks up where the relay is and calls `changed` if it moved: every ten minutes, or every two
-	/// when that may be what's wrong (`trouble`). With the internet route off it asks nobody and goes by what it knew.
+	/// when that may be what's wrong (`trouble`). With the internet route off it asks nobody.
 	static func look(_ on: Bool, trouble: Bool, changed: @escaping () -> Void) {
-		Route.relayKnown = base != nil
 		guard on else { return }
 		Self.changed = changed
 		#if DEBUG
@@ -55,6 +55,7 @@ enum Relay {
 			DispatchQueue.main.async {
 				lookFailed = entry == nil
 				guard let entry = entry else { return }
+				looked = true
 				let found = entry.url.flatMap(address)
 				guard found != base else { return }
 				UserDefaults.standard.set(found?.absoluteString, forKey: "relay")
@@ -62,6 +63,12 @@ enum Relay {
 				Self.changed()
 			}
 		}.resume()
+	}
+
+	/// Why there's no address, if there is none.
+	static var missing: String? {
+		if base != nil { return nil }
+		return lookFailed ? "Can't look up the relay. Is this device online?" : looked ? "There's no relay at the moment." : "Looking up the relay…"
 	}
 
 	/// The two units meet in a room. Its name comes from the pairing key, so only they know it, and it

@@ -2,8 +2,9 @@
 
 A baby monitor made of two iPhones or iPads. One stays in the child's room as the **child unit**, the
 other comes along as the **parent unit**. It's one app, and each device picks its role on first launch.
-On the same Wi-Fi the two devices talk to each other directly. Away from home a small relay passes the
-encrypted sound on, which it can't listen to. No account, nothing is recorded.
+The two devices talk to each other directly, over Wi-Fi or Bluetooth. For the times away from home there's an
+internet connection to turn on: a small relay passes the encrypted sound on, and can't listen to it. No account,
+nothing is recorded.
 
 Privacy policy: [PRIVACY.md](PRIVACY.md). Questions and problems: open an issue on this repository.
 
@@ -46,11 +47,12 @@ Parent unit (iPhone):
 
 Connections (on the start screen, or tap the status line on either unit):
 - **Wi-Fi**, on by default: both units on the same network. A phone's hotspot counts too.
-- **Bluetooth**, off by default: from device to device, even with Wi-Fi off. Reaches a room or two. Sound only.
+- **Bluetooth**, on by default: from device to device, even with Wi-Fi off. Reaches a room or two. Sound only. It takes
+  over when the Wi-Fi fails or keeps the devices apart.
 - **Direct Wi-Fi**, off by default: from device to device without a router, like AirDrop. For networks that keep
   devices apart, like many guest Wi-Fis. Reaches a few rooms, uses more battery and can slow down the normal Wi-Fi.
-- **Internet**, on by default: from anywhere, end-to-end encrypted through a relay (`relay/`), up to 15 MB an hour.
-  Sound only. It isn't shown while `relay.json` names no relay.
+- **Internet**, off by default: from anywhere, end-to-end encrypted through a relay (`relay/`), up to 15 MB an hour.
+  Sound only. Turn it on before you leave home. While it's off, the app contacts neither the relay nor GitHub.
 - Moonwave tries them from top to bottom and uses the first one that works. Drag to change the order.
 - Below the list are the pros and cons of each (`Route` in `Shared/Routes.swift`).
 - When a better one works again, it switches over without a gap.
@@ -60,8 +62,8 @@ Connections (on the start screen, or tap the status line on either unit):
 
 ## Using it
 
-1. iPad: open Moonwave, pick **Child unit**, allow microphone and local network. Plug it in. It runs all night.
-2. iPhone: open Moonwave, pick **Parent unit**, allow local network and notifications, tap **Scan code** and
+1. iPad: open Moonwave, pick **Child unit**, allow microphone, local network and Bluetooth. Plug it in. It runs all night.
+2. iPhone: open Moonwave, pick **Parent unit**, allow local network, Bluetooth and notifications, tap **Scan code** and
    point the camera at the code on the iPad. It connects within a second or two, and by itself from then on.
 3. With the room quiet, drag the alarm slider so the white mark sits a bit above the meter.
 4. Lock the phone and take it with you. Keep the phone's volume up, since the siren can't be louder than
@@ -154,7 +156,7 @@ data a lost connection raises a message after 60 s instead of the siren after 10
 
 Pairing (`Shared/Pairing.swift`): on first launch the child unit makes a random id and a random 256-bit
 key and keeps them in the keychain. Its QR code is `moonwave://pair?id=…&k=<key, base64url>&n=<name>`,
-plus `&c=wifi,-bluetooth,…&t=<time>` once someone changed the connections (in order, a minus for off).
+plus `&c=wifi,-direct,…&t=<time>` once someone changed the connections (in order, a minus for off).
 The parent unit stores the codes it scanned in its keychain. A connection over Wi-Fi is TLS 1.2 with that key
 as pre-shared key (`TLS_PSK_WITH_AES_128_GCM_SHA256`, Network.framework), so both sides prove they
 have the key, nobody without it can connect, and the stream is encrypted. A Mac build signed only to
