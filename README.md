@@ -44,14 +44,15 @@ Parent unit (iPhone):
 - Shows the child unit's volume, which is how loud your voice is there, and changes it with a slider.
   When it's off or low, a warning with **Turn up** appears above the talk button.
 
-Connections (tap the status line on either unit):
+Connections (on the start screen, or tap the status line on either unit):
 - **Wi-Fi**, on by default: both units on the same network. A phone's hotspot counts too.
+- **Bluetooth**, off by default: from device to device, even with Wi-Fi off. Reaches a room or two. Sound only.
 - **Direct Wi-Fi**, off by default: from device to device without a router, like AirDrop. For networks that keep
   devices apart, like many guest Wi-Fis. Reaches a few rooms, uses more battery and can slow down the normal Wi-Fi.
-- **Bluetooth**, off by default: from device to device, even with Wi-Fi off. Reaches a room or two. Sound only.
 - **Internet**, on by default: from anywhere, end-to-end encrypted through a relay (`relay/`), up to 15 MB an hour.
   Sound only. It isn't shown while `relay.json` names no relay.
 - Moonwave tries them from top to bottom and uses the first one that works. Drag to change the order.
+- Below the list are the pros and cons of each (`Route` in `Shared/Routes.swift`).
 - When a better one works again, it switches over without a gap.
 - The status line says which one is in use.
 - When the parent unit finds nothing for 15 s, it shows what it tried, why it didn't work, and the switches.
@@ -153,7 +154,7 @@ data a lost connection raises a message after 60 s instead of the siren after 10
 
 Pairing (`Shared/Pairing.swift`): on first launch the child unit makes a random id and a random 256-bit
 key and keeps them in the keychain. Its QR code is `moonwave://pair?id=…&k=<key, base64url>&n=<name>`,
-plus `&c=wifi,-direct,…&t=<time>` once someone changed the connections (in order, a minus for off).
+plus `&c=wifi,-bluetooth,…&t=<time>` once someone changed the connections (in order, a minus for off).
 The parent unit stores the codes it scanned in its keychain. A connection over Wi-Fi is TLS 1.2 with that key
 as pre-shared key (`TLS_PSK_WITH_AES_128_GCM_SHA256`, Network.framework), so both sides prove they
 have the key, nobody without it can connect, and the stream is encrypted. A Mac build signed only to

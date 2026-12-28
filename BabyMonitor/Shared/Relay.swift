@@ -25,6 +25,8 @@ enum Relay {
 	}() { didSet { Route.relayKnown = base != nil } }
 	private static var lastLook = Date.distantPast
 	private static var lookFailed = false
+	/// Of whoever asked last: the role may get picked while the home screen's look is still under way.
+	private static var changed: () -> Void = {}
 
 	private static func address(_ text: String) -> URL? {
 		guard let url = URL(string: text), url.scheme == "wss", url.host != nil else { return nil }
@@ -36,6 +38,7 @@ enum Relay {
 	static func look(_ on: Bool, trouble: Bool, changed: @escaping () -> Void) {
 		Route.relayKnown = base != nil
 		guard on else { return }
+		Self.changed = changed
 		#if DEBUG
 		if ProcessInfo.processInfo.environment["BABYPHONE_RELAY"] != nil { return }
 		#endif
@@ -56,7 +59,7 @@ enum Relay {
 				guard found != base else { return }
 				UserDefaults.standard.set(found?.absoluteString, forKey: "relay")
 				base = found
-				changed()
+				Self.changed()
 			}
 		}.resume()
 	}

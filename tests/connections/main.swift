@@ -329,7 +329,10 @@ do {
 do {
 	Route.relayKnown = true
 	let fresh = RouteChoice()
-	check("Wi-Fi and internet are on at first", fresh.routes == [.wifi, .internet] && fresh.all == all)
+	check("Wi-Fi and internet are on at first", fresh.routes == [.wifi, .internet])
+	check("Bluetooth comes second", fresh.all == [.wifi, .bluetooth, .direct, .internet], fresh.text)
+	let old = RouteChoice(text: "wifi,direct,bluetooth,internet", changed: 5)
+	check("an order someone chose stays", old.all == [.wifi, .direct, .bluetooth, .internet], old.text)
 	let moved = fresh.setting(.bluetooth, true).ordered([.internet, .bluetooth, .wifi, .direct])
 	check("the order counts", moved.routes == [.internet, .bluetooth, .wifi] && moved.changed > fresh.changed)
 	var code = PairingCode.random(name: "Tom & Ida")

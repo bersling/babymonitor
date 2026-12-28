@@ -38,7 +38,7 @@ const LISTING = {
 • Hold to talk: your voice comes out of the child's device
 • See the volume of the child's device and change it from yours
 • Video when you want it, from the front or back camera
-• Four ways to connect: Wi-Fi, direct Wi-Fi without a router, Bluetooth and internet. Turn each on or off and choose the order. The app always shows which one is in use
+• Four ways to connect: Wi-Fi, Bluetooth, direct Wi-Fi without a router, and internet. Turn each on or off and choose the order. The app always shows which one is in use
 • Alarm on the parent device when the connection drops
 • Battery level of the child's device
 • A dark screen or a warm night light in the child's room
@@ -52,8 +52,8 @@ Getting started: install Moonwave on both devices. Choose "Child unit" on one an
 Moonwave is a convenience, not a medical device or a safety device. It does not replace looking after your child. Keep the child unit plugged in and out of the child's reach.`,
 	// Of the current version; the App Store shows it on the update.
 	whatsNew: `• Listen and talk from anywhere: when Wi-Fi doesn't reach, the two devices connect over the internet, encrypted from one to the other. You can turn it off.
-• Direct Wi-Fi and Bluetooth for places where the Wi-Fi keeps devices apart. Both are off until you turn them on.
-• A new Connections screen shows which connection is in use. Drag to choose the order.
+• Bluetooth and direct Wi-Fi for places where the Wi-Fi keeps devices apart. Both are off until you turn them on.
+• A new Connections screen shows which connection is in use and the pros and cons of each. Drag to choose the order.
 • Install the update on both devices.`,
 	keywords: 'babyphone,baby,monitor,wifi,wlan,audio,video,camera,crying,sleep,toddler,nursery,intercom,parents',
 	promotionalText: 'Two phones, no account: hear the nursery from anywhere in the house, or on the go, and talk back.',
@@ -71,7 +71,7 @@ const REVIEW_NOTES = `Moonwave needs two devices (iPhone or iPad, any mix). Ther
    "Volume on the child unit" on device B shows device A's volume, and moving the slider changes it. Turn device A's volume all the way down with its buttons, and device B shows a warning with "Turn up" above "Hold to talk".
 4. Lock device B: the sound keeps playing. That is what the audio background mode is for.
 5. Quit the app on device A: after about 10 seconds device B sounds a connection-lost alarm.
-6. New in 1.2: tap the status line on either device to open "Connections". It lists Wi-Fi, Direct Wi-Fi, Bluetooth and Internet with a switch each and shows which one is in use. To see the internet connection, turn Wi-Fi off on device B and use mobile data: the sound carries on after a few seconds, and the status line says "Internet". Video is not available over Bluetooth and internet.
+6. New in 1.2: tap the status line on either device to open "Connections". It lists Wi-Fi, Bluetooth, Direct Wi-Fi and Internet with a switch each and shows which one is in use. To see the internet connection, turn Wi-Fi off on device B and use mobile data: the sound carries on after a few seconds, and the status line says "Internet". Video is not available over Bluetooth and internet.
 
 Bluetooth is off until the user turns it on in "Connections". The Bluetooth background modes are for that connection: the child unit stays reachable and the parent unit keeps playing with the screen locked. The app only connects to the other Moonwave device, not to accessories.
 

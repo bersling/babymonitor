@@ -3,7 +3,7 @@ import Network
 
 /// The ways two units can reach each other, in the order they're tried unless someone changes it.
 enum Route: String, CaseIterable {
-	case wifi, direct, bluetooth, internet
+	case wifi, bluetooth, direct, internet
 
 	/// Peer-to-peer Wi-Fi has an interface of its own. Everything else is the network the device is
 	/// on: Wi-Fi, a cable on a Mac, or the bridge of a phone's hotspot.
@@ -37,12 +37,73 @@ enum Route: String, CaseIterable {
 		}
 	}
 
+	/// What it is.
 	var detail: String {
 		switch self {
 		case .wifi: return "Both units on the same network. A phone's hotspot counts too."
-		case .direct: return "From device to device without a router, like AirDrop. Reaches a few rooms and uses more battery."
-		case .bluetooth: return "From device to device, even with Wi-Fi off. Reaches a room or two. Sound only, no video."
-		case .internet: return "From anywhere, also on mobile data, up to 15 MB an hour. End-to-end encrypted. Sound only, no video."
+		case .bluetooth: return "From device to device, a room or two. Sound only."
+		case .direct: return "From device to device without a router, like AirDrop."
+		case .internet: return "From anywhere, also on mobile data. Sound only."
+		}
+	}
+
+	/// When to pick it.
+	var bestFor: String {
+		switch self {
+		case .wifi: return "At home."
+		case .bluetooth: return "Close by without internet, when sound is enough."
+		case .direct: return "Without internet, when Bluetooth doesn't reach or you want video."
+		case .internet: return "On the go, or when a Wi-Fi keeps the units apart."
+		}
+	}
+
+	var pros: [String] {
+		switch self {
+		case .wifi: return [
+			"Best sound, and video",
+			"Reaches as far as your Wi-Fi does",
+			"Works without internet",
+		]
+		case .bluetooth: return [
+			"Needs no network and no internet",
+			"Works with Wi-Fi switched off",
+			"Uses less battery than direct Wi-Fi",
+		]
+		case .direct: return [
+			"Needs no router and no internet",
+			"Best sound, and video",
+			"Reaches further than Bluetooth, about a few rooms",
+		]
+		case .internet: return [
+			"Works from anywhere, also on mobile data",
+			"Works when a Wi-Fi keeps the units apart",
+			"End-to-end encrypted, so nobody can listen in",
+		]
+		}
+	}
+
+	var cons: [String] {
+		switch self {
+		case .wifi: return [
+			"Both units need to be on the same network",
+			"Many guest and hotel Wi-Fis keep devices apart",
+		]
+		case .bluetooth: return [
+			"Reaches a room or two, less through thick walls",
+			"No video, and the sound is compressed",
+		]
+		case .direct: return [
+			"Uses more battery on both units",
+			"Can slow down the normal Wi-Fi",
+			"Wi-Fi has to be switched on, on both units",
+		]
+		case .internet: return [
+			"Both units need internet",
+			"No video, and the sound is compressed",
+			"Uses up to 15 MB an hour",
+			"Runs through Moonwave's relay, so it stops when the relay is down",
+			"Slightly more delay",
+		]
 		}
 	}
 
@@ -101,7 +162,7 @@ struct RouteChoice: Codable, Equatable {
 	/// Later than the last change even if that came from a unit whose clock is ahead.
 	private var later: Int { max(Int(Date().timeIntervalSince1970), changed + 1) }
 
-	/// For the pairing code: `wifi,-direct,-bluetooth,internet`, with a minus for the ones that are off.
+	/// For the pairing code: `wifi,-bluetooth,-direct,internet`, with a minus for the ones that are off.
 	var text: String { order.map { on.contains($0) ? $0 : "-" + $0 }.joined(separator: ",") }
 
 	init(text: String, changed: Int) {

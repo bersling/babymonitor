@@ -51,6 +51,11 @@ enum StayAwake {
 
 struct RolePicker: View {
 	@Binding var role: Role?
+	/// The unit that starts next loads it.
+	@State private var routes = RouteChoice.load()
+	/// Whether there's an internet route to show.
+	@State private var relayKnown = Route.relayKnown
+	@State private var showConnections = ConnectionsView.openAtLaunch
 	private let isPad = UIDevice.current.userInterfaceIdiom == .pad
 
 	var body: some View {
@@ -62,11 +67,44 @@ struct RolePicker: View {
 			choice(.child, "Child unit", "Stays in the child's room and listens.", "bed.double.fill", suggested: isPad)
 			choice(.parent, "Parent unit", "Comes with you and plays what the child unit hears.", "ear.fill", suggested: !isPad)
 			Spacer()
-			Text("Both devices need to be on the same Wi-Fi.")
-				.font(.footnote).foregroundColor(.secondary)
+			connections
 		}
 		.padding()
 		.frame(maxWidth: 520)
+		.animation(.default, value: relayKnown)
+		.sheet(isPresented: $showConnections) {
+			ConnectionsView(choice: routes, connected: false, other: "other device",
+			                state: { routes.has($0) ? "On" : "Off" }, inUse: { _ in false },
+			                set: { change(routes.setting($0, $1)) }, move: { change(routes.ordered($0)) })
+		}
+		.task {
+			while !Task.isCancelled {
+				Relay.look(routes.on.contains(Route.internet.rawValue), trouble: false) { relayKnown = Route.relayKnown }
+				relayKnown = Route.relayKnown
+				try? await Task.sleep(nanoseconds: 5_000_000_000)
+			}
+		}
+	}
+
+	private var connections: some View {
+		Button { showConnections = true } label: {
+			HStack(spacing: 12) {
+				Text("Connections").font(.callout.weight(.semibold))
+				Spacer()
+				Text(routes.routes.map(\.title).joined(separator: ", ")).font(.callout).foregroundColor(.secondary)
+					.multilineTextAlignment(.trailing)
+				Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundColor(.secondary)
+			}
+			.padding()
+			.contentShape(Rectangle())
+			.overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color(.separator)))
+		}
+		.buttonStyle(.plain)
+	}
+
+	private func change(_ choice: RouteChoice) {
+		routes = choice
+		choice.save()
 	}
 
 	private func choice(_ value: Role, _ title: String, _ detail: String, _ icon: String, suggested: Bool) -> some View {
