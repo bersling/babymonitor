@@ -1,8 +1,9 @@
 # Moonwave: Wi-Fi Baby Monitor
 
-A baby monitor made of two iPhones or iPads on the same Wi-Fi. One stays in the child's room as the
-**child unit**, the other comes along as the **parent unit**. It's one app, and each device picks its
-role on first launch. No account, no cloud, no server: the two devices talk to each other directly.
+A baby monitor made of two iPhones or iPads. One stays in the child's room as the **child unit**, the
+other comes along as the **parent unit**. It's one app, and each device picks its role on first launch.
+On the same Wi-Fi the two devices talk to each other directly. Away from home a small relay passes the
+encrypted sound on, which it can't listen to. No account, nothing is recorded.
 
 Privacy policy: [PRIVACY.md](PRIVACY.md). Questions and problems: open an issue on this repository.
 
@@ -153,7 +154,7 @@ data a lost connection raises a message after 60 s instead of the siren after 10
 Pairing (`Shared/Pairing.swift`): on first launch the child unit makes a random id and a random 256-bit
 key and keeps them in the keychain. Its QR code is `moonwave://pair?id=…&k=<key, base64url>&n=<name>`,
 plus `&c=wifi,-direct,…&t=<time>` once someone changed the connections (in order, a minus for off).
-The parent unit stores the codes it scanned in its keychain. Every connection is TLS 1.2 with that key
+The parent unit stores the codes it scanned in its keychain. A connection over Wi-Fi is TLS 1.2 with that key
 as pre-shared key (`TLS_PSK_WITH_AES_128_GCM_SHA256`, Network.framework), so both sides prove they
 have the key, nobody without it can connect, and the stream is encrypted. A Mac build signed only to
 run locally has no keychain access and keeps the keys in its preferences instead.
@@ -262,6 +263,7 @@ unit's volume 15 s after connecting. Whether the real volume follows only shows 
 Connections: `tests/connections/run.sh` tests on this Mac which route is picked, the encryption, the compressed sound
 and the pairing code. In simulators, `SIMCTL_CHILD_BABYPHONE_ROUTES=internet,wifi,-direct` starts either unit with this
 order and these switched on, `SIMCTL_CHILD_BABYPHONE_RELAY=ws://127.0.0.1:8090` uses a relay on this Mac,
+`SIMCTL_CHILD_BABYPHONE_RELAY_FILE=https://…` reads another `relay.json`, every 5 s,
 `SIMCTL_CHILD_BABYPHONE_SHEET=1` opens the connection screen, and `SIMCTL_CHILD_BABYPHONE_ROUTE_OFF_TEST=wifi` on the
 parent unit turns that route off 10 s after connecting. Two simulators on one Mac find each other over direct Wi-Fi but can't
 connect: they share the Mac's address, so the system uses the loopback interface. `ParentUnit` in a command-line

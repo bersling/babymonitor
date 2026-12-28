@@ -31,46 +31,53 @@ const PRIVACY_POLICY_URL = 'https://github.com/bersling/babymonitor/blob/main/PR
 
 const LISTING = {
 	subtitle: 'Babyphone · listen, talk, see',
-	description: `Two iPhones or iPads on the same Wi-Fi make a baby monitor. One stays in the child's room and listens. The other comes with you and plays what it hears. The two connect to each other directly on your home network: no account, no cloud, no server in between.
+	description: `Two iPhones or iPads make a baby monitor. One stays in the child's room and listens. The other comes with you and plays what it hears. On your home Wi-Fi the two connect to each other directly. Away from it they connect over the internet, encrypted from one device to the other. No account, nothing is recorded.
 
 • Listen all the time, or only when the room gets loud
 • Set the noise level yourself; when it is crossed the parent device vibrates and sends a notification
 • Hold to talk: your voice comes out of the child's device
 • See the volume of the child's device and change it from yours
 • Video when you want it, from the front or back camera
+• Four ways to connect: Wi-Fi, direct Wi-Fi without a router, Bluetooth and internet. Turn each on or off and choose the order. The app always shows which one is in use
 • Alarm on the parent device when the connection drops
 • Battery level of the child's device
 • A dark screen or a warm night light in the child's room
 • Keeps working with the parent phone locked, and while you listen to music
 • Paired and encrypted: only the devices that scanned the child unit's code can listen
 
-Getting started: install Moonwave on both devices and join the same Wi-Fi. Choose "Child unit" on one and "Parent unit" on the other. The child unit shows a code; scan it once with the parent unit. After that they find each other by themselves.
+Video needs Wi-Fi or direct Wi-Fi. Bluetooth and internet carry sound only.
+
+Getting started: install Moonwave on both devices. Choose "Child unit" on one and "Parent unit" on the other. The child unit shows a code; scan it once with the parent unit. After that they find each other by themselves.
 
 Moonwave is a convenience, not a medical device or a safety device. It does not replace looking after your child. Keep the child unit plugged in and out of the child's reach.`,
 	// Of the current version; the App Store shows it on the update.
-	whatsNew: `• The parent device shows the volume of the child's device, and you can change it from there.
-• A warning above "Hold to talk" when that volume is off or low, so you know your child can't hear you.
+	whatsNew: `• Listen and talk from anywhere: when Wi-Fi doesn't reach, the two devices connect over the internet, encrypted from one to the other. You can turn it off.
+• Direct Wi-Fi and Bluetooth for places where the Wi-Fi keeps devices apart. Both are off until you turn them on.
+• A new Connections screen shows which connection is in use. Drag to choose the order.
 • Install the update on both devices.`,
 	keywords: 'babyphone,baby,monitor,wifi,wlan,audio,video,camera,crying,sleep,toddler,nursery,intercom,parents',
-	promotionalText: 'Two phones, one Wi-Fi, no account: hear the nursery from anywhere in the house and talk back.',
+	promotionalText: 'Two phones, no account: hear the nursery from anywhere in the house, or on the go, and talk back.',
 	supportUrl: 'https://github.com/bersling/babymonitor',
 	copyright: '2026 Daniel Niederberger',
 	categories: { primary: 'LIFESTYLE', secondary: 'UTILITIES' },
 };
 
-const REVIEW_NOTES = `Moonwave needs two devices (iPhone or iPad, any mix) on the same Wi-Fi network. There is no account and no server: the devices find each other with Bonjour and connect directly on the local network.
+const REVIEW_NOTES = `Moonwave needs two devices (iPhone or iPad, any mix). There is no account. On the same Wi-Fi network the devices find each other with Bonjour and connect directly. Otherwise they can connect over the internet, through a small relay we run. For the review, please start with both on the same Wi-Fi.
 
 1. Device A: open Moonwave, choose "Child unit", allow the microphone and local network access. It shows a pairing code (a QR code).
 2. Device B: open Moonwave, choose "Parent unit", allow local network access and notifications. Tap "Scan code", allow the camera and point it at device A's code. Within a few seconds device B shows the child unit's name and plays what device A hears.
    Without a camera: tap "Copy code" on device A and "Paste" on device B (Universal Clipboard, same Apple Account).
 3. On device B, turn "Video" on to see device A's camera, and hold the button at the bottom ("Hold to talk") to speak through device A.
-   New in 1.1: "Volume on the child unit" on device B shows device A's volume, and moving the slider changes it. Turn device A's volume all the way down with its buttons, and device B shows a warning with "Turn up" above "Hold to talk".
+   "Volume on the child unit" on device B shows device A's volume, and moving the slider changes it. Turn device A's volume all the way down with its buttons, and device B shows a warning with "Turn up" above "Hold to talk".
 4. Lock device B: the sound keeps playing. That is what the audio background mode is for.
 5. Quit the app on device A: after about 10 seconds device B sounds a connection-lost alarm.
+6. New in 1.2: tap the status line on either device to open "Connections". It lists Wi-Fi, Direct Wi-Fi, Bluetooth and Internet with a switch each and shows which one is in use. To see the internet connection, turn Wi-Fi off on device B and use mobile data: the sound carries on after a few seconds, and the status line says "Internet". Video is not available over Bluetooth and internet.
+
+Bluetooth is off until the user turns it on in "Connections". The Bluetooth background modes are for that connection: the child unit stays reachable and the parent unit keeps playing with the screen locked. The app only connects to the other Moonwave device, not to accessories.
 
 With both devices next to each other the sound is quieter on purpose, so that speaker and microphone don't howl. Device B then says "The child unit is close, so the sound is turned down." In another room it plays at full volume.
 
-The connection is TLS with the key from the pairing code, so a device that hasn't scanned the code can't connect. "Pair a parent unit" on device A shows the code again; "New code" there unpairs all parent units.
+Every connection is encrypted with the key from the pairing code, so a device that hasn't scanned the code can't connect, and the relay can't listen. The relay stores nothing. "Pair a parent unit" on device A shows the code again; "New code" there unpairs all parent units.
 
 To change a device's role, hold "Hold to stop" (child) or "Hold to leave parent mode" (parent) for two seconds.`;
 

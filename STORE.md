@@ -67,8 +67,13 @@ is TLS with that pre-shared key (Network.framework, `sec_protocol_options_add_pr
 parent without the key can't connect, and nobody else on the network can listen. PRIVACY.md, the
 review notes and the description say so.
 
-Export compliance: the TLS comes from the OS (Network.framework), and the app ships no crypto of its
-own. That's "only Apple's built-in encryption", so `ITSAppUsesNonExemptEncryption` stays false.
+Bluetooth and the internet connection are encrypted in the app with the same key (`SealedPipe`, README "How it works").
+
+Export compliance: TLS comes from the OS (Network.framework), and so do the algorithms for Bluetooth and the internet
+connection (CryptoKit). The app ships none of its own. That's "only Apple's built-in encryption", so
+`ITSAppUsesNonExemptEncryption` stays false.
+
+App Privacy stays "Data Not Collected": the relay passes on what it can't read and stores nothing.
 
 ## Not copying anyone
 
