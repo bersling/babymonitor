@@ -44,8 +44,7 @@ struct ChildView: View {
 		.sheet(isPresented: $showPairing, onDismiss: { lastTouch = Date() }) { PairingSheet(unit: unit) }
 		.background(Color.clear.sheet(isPresented: $showConnections, onDismiss: { lastTouch = Date() }) {
 			ConnectionsView(choice: unit.routes, connected: unit.parents > 0, other: "parent unit",
-			                state: { unit.routesInUse.contains($0) ? "In use" : unit.routes.has($0) ? "On" : "Off" },
-			                inUse: { unit.routesInUse.contains($0) }, set: unit.setRoute)
+			                state: unit.state, inUse: { unit.routesInUse.contains($0) }, set: unit.setRoute, move: unit.setOrder)
 		})
 		.preferredColorScheme(.dark)
 		.statusBar(hidden: true)
@@ -107,7 +106,7 @@ struct ChildView: View {
 
 	private var routesText: String {
 		let list = unit.parents > 0 && !unit.routesInUse.isEmpty ? Array(unit.routesInUse) : unit.routes.routes
-		let names = Route.allCases.filter(list.contains).map(\.title).joined(separator: ", ")
+		let names = unit.routes.all.filter(list.contains).map(\.title).joined(separator: ", ")
 		return (unit.parents > 0 ? "over " : "reachable over ") + names
 	}
 

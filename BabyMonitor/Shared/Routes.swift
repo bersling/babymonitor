@@ -1,9 +1,9 @@
 import Foundation
 import Network
 
-/// The ways two units can reach each other, best one first.
+/// The ways two units can reach each other, in the order they're tried unless someone changes it.
 enum Route: String, CaseIterable {
-	case wifi, direct
+	case wifi, direct, bluetooth, internet
 
 	/// Peer-to-peer Wi-Fi has an interface of its own. Everything else is the network the device is
 	/// on: Wi-Fi, a cable on a Mac, or the bridge of a phone's hotspot.
@@ -21,53 +21,100 @@ enum Route: String, CaseIterable {
 		}
 	}
 
-	var title: String { self == .wifi ? "Wi-Fi" : "Direct Wi-Fi" }
+	/// The internet route needs a relay. Until there is one, the app doesn't mention it.
+	static var relayKnown = false
+	static var usable: [Route] { allCases.filter { $0 != .internet || relayKnown } }
+
+	/// Enough for pictures and uncompressed sound.
+	var isFast: Bool { self == .wifi || self == .direct }
+
+	var title: String {
+		switch self {
+		case .wifi: return "Wi-Fi"
+		case .direct: return "Direct Wi-Fi"
+		case .bluetooth: return "Bluetooth"
+		case .internet: return "Internet"
+		}
+	}
 
 	var detail: String {
 		switch self {
 		case .wifi: return "Both units on the same network. A phone's hotspot counts too."
 		case .direct: return "From device to device without a router, like AirDrop. Reaches a few rooms and uses more battery."
+		case .bluetooth: return "From device to device, even with Wi-Fi off. Reaches a room or two. Sound only, no video."
+		case .internet: return "From anywhere, also on mobile data, up to 15 MB an hour. End-to-end encrypted. Sound only, no video."
 		}
 	}
 
-	var icon: String { self == .wifi ? "wifi" : "arrow.left.arrow.right" }
+	var icon: String {
+		switch self {
+		case .wifi: return "wifi"
+		case .direct: return "arrow.left.arrow.right"
+		case .bluetooth: return "dot.radiowaves.right"
+		case .internet: return "globe"
+		}
+	}
 }
 
-/// Which routes are switched on. A route only works when both units have it on, so they keep the same
-/// choice: it's in the pairing code, they tell each other while connected, and the latest change wins.
+/// Which routes are switched on and in which order they're tried. A route only works when both units
+/// have it on, so they keep the same choice: it's in the pairing code, they tell each other while
+/// connected, and the latest change wins.
 struct RouteChoice: Codable, Equatable {
-	/// Raw names, so that a route only a newer version knows isn't lost on the way through this one.
-	private(set) var on: Set<String> = [Route.wifi.rawValue]
+	/// Every route, first choice first. Raw names, so that a route only a newer version knows isn't
+	/// lost on the way through this one.
+	private(set) var order: [String]
+	private(set) var on: Set<String>
 	/// When someone last changed it, in seconds since 1970. 0 for never.
-	private(set) var changed = 0
+	private(set) var changed: Int
 
-	init() {}
-
-	init(on: Set<String>, changed: Int) {
+	init(order: [String] = Route.allCases.map(\.rawValue), on: Set<String> = [Route.wifi.rawValue, Route.internet.rawValue], changed: Int = 0) {
+		var seen = Set<String>()
+		self.order = (order + Route.allCases.map(\.rawValue)).filter { seen.insert($0).inserted }
 		self.on = on
 		self.changed = changed
 	}
 
-	/// Never empty, or the units could not find each other any more.
+	/// All routes of this version in the chosen order, on or off.
+	var all: [Route] { order.compactMap(Route.init).filter(Route.usable.contains) }
+
+	/// The ones to try, in this order. Never empty, or the units could not find each other any more.
 	var routes: [Route] {
-		let known = Route.allCases.filter { on.contains($0.rawValue) }
-		return known.isEmpty ? [.wifi] : known
+		let list = all.filter { on.contains($0.rawValue) }
+		return list.isEmpty ? [.wifi] : list
 	}
 
 	func has(_ route: Route) -> Bool { routes.contains(route) }
 
 	func setting(_ route: Route, _ value: Bool) -> RouteChoice {
-		var next = Set(routes.map(\.rawValue)).union(on)
+		var next = on.union(routes.map(\.rawValue))
 		if value { next.insert(route.rawValue) } else { next.remove(route.rawValue) }
-		// Later than the last change even if that came from a unit whose clock is ahead.
-		return RouteChoice(on: next, changed: max(Int(Date().timeIntervalSince1970), changed + 1))
+		return RouteChoice(order: order, on: next, changed: later)
+	}
+
+	func ordered(_ routes: [Route]) -> RouteChoice {
+		// Names this version doesn't know or show keep their place.
+		var next = routes.map(\.rawValue).makeIterator()
+		let moved = Set(routes.map(\.rawValue))
+		return RouteChoice(order: order.map { moved.contains($0) ? next.next() ?? $0 : $0 }, on: on, changed: later)
+	}
+
+	/// Later than the last change even if that came from a unit whose clock is ahead.
+	private var later: Int { max(Int(Date().timeIntervalSince1970), changed + 1) }
+
+	/// For the pairing code: `wifi,-direct,-bluetooth,internet`, with a minus for the ones that are off.
+	var text: String { order.map { on.contains($0) ? $0 : "-" + $0 }.joined(separator: ",") }
+
+	init(text: String, changed: Int) {
+		let names = text.components(separatedBy: ",").filter { !$0.isEmpty }
+		self.init(order: names.map { $0.hasPrefix("-") ? String($0.dropFirst()) : $0 },
+		          on: Set(names.filter { !$0.hasPrefix("-") }), changed: changed)
 	}
 
 	static func load() -> RouteChoice {
 		#if DEBUG
 		// Simulators can't flip a switch: `SIMCTL_CHILD_BABYPHONE_ROUTES=wifi,direct xcrun simctl launch …`
 		if let text = ProcessInfo.processInfo.environment["BABYPHONE_ROUTES"] {
-			return RouteChoice(on: Set(text.components(separatedBy: ",")), changed: Int(Date().timeIntervalSince1970))
+			return RouteChoice(text: text, changed: Int(Date().timeIntervalSince1970))
 		}
 		#endif
 		return UserDefaults.standard.data(forKey: "routes").flatMap { try? JSONDecoder().decode(RouteChoice.self, from: $0) }

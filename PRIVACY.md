@@ -1,13 +1,13 @@
 # Privacy Policy: Moonwave
 
-Last updated: 25 December 2026
+Last updated: 28 December 2026
 
 **Moonwave collects nothing.** There is no account, no sign-in, no analytics, no advertising and
-no tracking, and the app has no server. The developer never receives any data from it.
+no tracking. Nobody but you can hear or see what the app sends, not even the developer.
 
 ## What the app sends, and where
 
-Moonwave connects your own devices to each other on your local Wi-Fi network:
+Moonwave connects your own devices to each other:
 
 - The **child unit** sends what its microphone hears to the parent units, and camera pictures
   while a parent unit has video turned on. It also sends its name, its volume, its battery level
@@ -15,13 +15,22 @@ Moonwave connects your own devices to each other on your local Wi-Fi network:
 - The **parent unit** sends your voice to the child unit while you hold the talk button, and
   the volume you set for the child unit.
 
-This traffic goes directly from one of your devices to the other: over your network, or, if you turn on
-Direct Wi-Fi, from device to device without a router. It does not go through the internet or any server. Nothing is recorded: sound and pictures are played or shown
+How it gets from one device to the other depends on the connections you have turned on. The app shows which one is
+in use:
+
+- **Wi-Fi**, **direct Wi-Fi** and **Bluetooth**: directly from one device to the other.
+- **Internet**: through a relay, a small server run by the developer that joins the two devices. What passes through
+  is encrypted from one device to the other with the pairing key, which the relay doesn't have. It can see the IP
+  addresses, when and how much is sent, and a room name made from the pairing key that says nothing about you. It
+  stores none of this and keeps no log of it. To find the relay, the app reads a small file from GitHub, which sees
+  your IP address like for any web page. With "Internet" turned off, the app contacts neither.
+
+Nothing is recorded: sound and pictures are played or shown
 as they arrive and then discarded.
 
 A parent unit has to be paired with the child unit before it can connect: the child unit shows a
 code with a random key, and the parent unit scans it. The connection is encrypted with that key
-(TLS). Other devices on the same network can see that a child unit is there and what it is called,
+(TLS on Wi-Fi). Other devices on the same network can see that a child unit is there and what it is called,
 but they can't connect to it or listen in. Anyone who gets hold of the code can listen, so make a
 new code on the child unit if someone else has seen it.
 
@@ -43,6 +52,7 @@ That list is not saved.
 - **Camera**: the child unit, only while a parent unit has video on. The parent unit, to scan the
   child unit's pairing code.
 - **Local network**: to find the other device and connect to it.
+- **Bluetooth**: only if you turn on the Bluetooth connection.
 - **Notifications**: the parent unit tells you about noise and a lost connection while it runs in
   the background. Notifications are created on the device itself and are not sent through any server.
 

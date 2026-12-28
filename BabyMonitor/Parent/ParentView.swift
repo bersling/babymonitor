@@ -44,8 +44,14 @@ struct ParentView: View {
 		.sheet(isPresented: $scanning) { ScanSheet { unit.pair($0) } }
 		.background(Color.clear.sheet(isPresented: $showConnections) {
 			ConnectionsView(choice: unit.routes, connected: unit.link == .live, other: "child unit",
-			                state: unit.state, inUse: { unit.link == .live && unit.route == $0 }, set: unit.setRoute)
+			                state: unit.state, inUse: { unit.link == .live && unit.route == $0 }, set: unit.setRoute, move: unit.setOrder)
 		})
+		.alert("Now also over the internet", isPresented: $unit.announceInternet) {
+			Button("OK") {}
+			Button("Turn off") { unit.setRoute(.internet, false) }
+		} message: {
+			Text("When Wi-Fi doesn't work, Moonwave now connects over the internet. It's end-to-end encrypted, so nobody can listen in.")
+		}
 		.onAppear { unit.start() }
 		.onDisappear { unit.stop() }
 		.onChange(of: scenePhase) { unit.setForeground($0 == .active) }
@@ -180,7 +186,7 @@ struct ParentView: View {
 	private var stuckCard: some View {
 		VStack(alignment: .leading, spacing: 14) {
 			Label("Can't reach \(unit.childName)", systemImage: "wifi.exclamationmark").font(.headline)
-			ForEach(Route.allCases, id: \.self) { route in
+			ForEach(unit.routes.all, id: \.self) { route in
 				RouteRow(route: route, state: unit.state(of: route), inUse: false, choice: unit.routes, set: unit.setRoute)
 			}
 			Text("Is Moonwave open on the child unit? If you turn on something here, turn it on there too. Without a shared Wi-Fi, one phone's hotspot works as well.")
@@ -242,7 +248,7 @@ struct ParentView: View {
 	private var lostBanner: some View {
 		VStack(spacing: 10) {
 			Label("No sound from the child unit", systemImage: "exclamationmark.triangle.fill").font(.headline)
-			Text("Is the child unit still on, and are you on the same Wi-Fi? It reconnects on its own.")
+			Text("Is the child unit still on? Moonwave keeps trying and reconnects on its own.")
 				.font(.callout).multilineTextAlignment(.center)
 			Button("Silence alarm") { unit.acknowledgeAlarm() }
 				.buttonStyle(.borderedProminent).tint(.white).foregroundColor(.red)
@@ -261,7 +267,8 @@ struct ParentView: View {
 				if let frame = unit.frame {
 					Image(uiImage: rotated(frame, unit.rotation)).resizable().scaledToFit()
 				} else {
-					Text(unit.status?.videoError ?? (unit.link == .live ? "Starting camera…" : "No picture"))
+					Text(unit.link == .live && unit.route?.isFast == false ? "No video over \(unit.route?.title ?? "this connection")" :
+						unit.status?.videoError ?? (unit.link == .live ? "Starting camera…" : "No picture"))
 						.foregroundColor(.secondary)
 						.frame(maxWidth: .infinity, minHeight: 200)
 				}

@@ -29,6 +29,13 @@ final class ParentUnit: ObservableObject {
 	@Published private(set) var stuck = false
 	/// This device is on a Wi-Fi, or on a cable.
 	@Published private(set) var onNetwork = true
+	/// This device has internet, over whatever.
+	@Published private(set) var online = true
+	/// Moonwave used to promise that nothing goes through a server. Whoever paired back then hears about it once.
+	@Published var announceInternet = false
+	/// Child units in Bluetooth reach, and what's wrong with Bluetooth here.
+	@Published private(set) var nearby: Set<String> = []
+	@Published private(set) var bluetoothProblem: String?
 	@Published private(set) var found: [Found] = []
 	@Published private(set) var pairings: [PairingCode]
 	@Published private(set) var status: ChildStatus?
@@ -73,7 +80,10 @@ final class ParentUnit: ObservableObject {
 
 	/// Seconds without audio before the connection-lost alarm goes off. Short
 	/// drops (Wi-Fi roaming, a restart of the child app) reconnect silently.
-	let lostAfter: TimeInterval = 10
+	/// Out and about on mobile data gaps are normal, so it takes longer, and it's a message without the siren.
+	var lostAfter: TimeInterval { away ? 60 : 10 }
+	private var away: Bool { lastRoute == .internet && !onNetwork }
+	private var lastRoute: Route?
 	let stuckAfter: TimeInterval = 15
 	/// How long the sound stays on in "only on noise" mode after the last loud moment.
 	let openFor: TimeInterval = 15
@@ -93,11 +103,11 @@ final class ParentUnit: ObservableObject {
 	private var talkEnded = Date.distantPast
 	private var volumeAskedAt = Date.distantPast
 	private var browser: NWBrowser?
-	private var monitor: NWPathMonitor?
-	private var firstSeen: [String: Date] = [:]
-	private var failedAttempts = 0
+	private var monitors: [NWPathMonitor] = []
 	private var offlineSince = Date()
-	private var conn: NWConnection?
+	private let chain = Chain()
+	private lazy var bluetooth = BluetoothFinder(queue: net)
+	private var decoder = Voice.Decoder()
 	private var timer: Timer?
 	private var running = false
 	private var foreground = true
@@ -107,8 +117,6 @@ final class ParentUnit: ObservableObject {
 	private var lastNoise = Date.distantPast
 	private var alarmAcknowledged = false
 	private var lastBuzz = Date.distantPast
-	private var retryAt = Date.distantPast
-	private var connectStarted = Date.distantPast
 	private var startedAt = Date()
 	#if DEBUG
 	/// Store screenshots: `SIMCTL_CHILD_BABYPHONE_DEMO=1 xcrun simctl launch …` plays nothing, asks for
@@ -127,6 +135,12 @@ final class ParentUnit: ObservableObject {
 		wantsVideo = d.bool(forKey: "parent.video")
 		target = d.string(forKey: "parent.child")
 		pairings = Vault.read("parent").flatMap { try? JSONDecoder().decode([PairingCode].self, from: $0) } ?? []
+		if d.object(forKey: "parent.internetTold") == nil { d.set(pairings.isEmpty, forKey: "parent.internetTold") }
+		chain.canTry = { [weak self] in self?.canTry($0) ?? false }
+		chain.open = { [weak self] in self?.open($0) }
+		chain.onReady = { [weak self] pipe in self?.sendCommand(on: pipe, trying: true) }
+		chain.onFrame = { [weak self] in self?.handle($0, $1) }
+		chain.onLive = { [weak self] in self?.switched(to: $0) }
 	}
 
 	private func save(_ value: Any?, _ key: String) {
@@ -149,12 +163,24 @@ final class ParentUnit: ObservableObject {
 		}
 		do { try playback.start() } catch { problem = "Audio: \(error.localizedDescription)" }
 		browse()
-		let monitor = NWPathMonitor(prohibitedInterfaceTypes: [.cellular, .loopback, .other])
-		monitor.pathUpdateHandler = { [weak self] path in
+		let local = NWPathMonitor(prohibitedInterfaceTypes: [.cellular, .loopback, .other]), any = NWPathMonitor()
+		local.pathUpdateHandler = { [weak self] path in
 			DispatchQueue.main.async { self?.onNetwork = path.status == .satisfied }
 		}
-		monitor.start(queue: net)
-		self.monitor = monitor
+		any.pathUpdateHandler = { [weak self] path in
+			DispatchQueue.main.async {
+				self?.online = path.status == .satisfied
+				self?.connect()
+			}
+		}
+		monitors = [local, any]
+		monitors.forEach { $0.start(queue: net) }
+		bluetooth.onChange = { [weak self] nearby, problem in
+			guard let self = self else { return }
+			self.nearby = nearby
+			self.bluetoothProblem = problem
+			self.connect()
+		}
 		#if DEBUG
 		// Simulators can't scan: `SIMCTL_CHILD_BABYPHONE_PAIR=<code> xcrun simctl launch …`
 		if let text = ProcessInfo.processInfo.environment["BABYPHONE_PAIR"], let code = PairingCode(text: text) { pair(code) }
@@ -168,9 +194,11 @@ final class ParentUnit: ObservableObject {
 		timer?.invalidate()
 		browser?.cancel()
 		browser = nil
-		monitor?.cancel()
-		monitor = nil
-		disconnect()
+		monitors.forEach { $0.cancel() }
+		monitors = []
+		bluetooth.run(false, keys: [:])
+		stopTalking()
+		chain.reset()
 		playback.setAlarm(false)
 		playback.stop()
 		lostAlarm = false
@@ -193,25 +221,30 @@ final class ParentUnit: ObservableObject {
 	/// Half duplex, like a walkie-talkie: while you talk, the child's audio is muted
 	/// here, or the child unit's speaker would echo back through this phone.
 	func startTalking() {
-		guard !wantsTalk, conn != nil, link == .live else { return }
+		guard !wantsTalk, chain.pipe != nil, link == .live else { return }
 		wantsTalk = true
 		AVAudioSession.sharedInstance().requestRecordPermission { granted in
 			DispatchQueue.main.async {
 				// The first press shows the permission prompt; by the time it is answered
 				// the button has usually been let go.
-				guard self.wantsTalk, !self.talking, let conn = self.conn else { return }
+				guard self.wantsTalk, !self.talking, let pipe = self.chain.pipe else { return }
 				guard granted else {
 					self.problem = "Microphone access is off. Turn it on in Settings > Moonwave to talk."
 					return
 				}
-				self.playback.onChunk = { pcm in
-					conn.send(content: Wire.frame(.talk, pcm), completion: .idempotent)
+				if pipe.route?.isFast == false {
+					let encoder = Voice.Encoder()
+					self.playback.onChunk = { pcm in pipe.send(.talkOpus, encoder.encode(pcm), droppable: true) }
+				} else {
+					self.playback.onChunk = { pcm in pipe.send(.talk, pcm) }
 				}
+				self.chain.hold = true   // no change of connection in the middle of a sentence
 				do {
 					try self.playback.setCapture(true)
 					self.talking = true
 				} catch {
 					self.playback.onChunk = nil
+					self.chain.hold = false
 					self.problem = "Microphone: \(error.localizedDescription)"
 					try? self.playback.setCapture(false)
 				}
@@ -262,6 +295,7 @@ final class ParentUnit: ObservableObject {
 	func stopTalking() {
 		wantsTalk = false
 		guard talking else { return }
+		chain.hold = false
 		playback.onChunk = nil
 		try? playback.setCapture(false)   // back to playback only, so the mic indicator goes away
 		talking = false
@@ -271,53 +305,82 @@ final class ParentUnit: ObservableObject {
 	/// nil picks whichever paired child unit is around.
 	func choose(_ id: String?) {
 		target = id
-		disconnect()
+		stopTalking()
+		chain.reset()
 		everLive = false
+		lastRoute = nil
 		status = nil
 		lostAlarm = false
 		playback.setAlarm(false)
 		link = .searching
 		stuck = false
-		failedAttempts = 0
 		offlineSince = Date()
-		connectIfPossible()
+		connect()
 	}
 
 	// MARK: routes
 
 	func setRoute(_ route: Route, _ on: Bool) { apply(routes.setting(route, on)) }
+	func setOrder(_ order: [Route]) { apply(routes.ordered(order)) }
 
 	private func apply(_ choice: RouteChoice) {
+		let before = routes
 		routes = choice
 		choice.save()
+		// The child unit hears about it before this one leaves a route that's off now.
 		sendCommand()
 		guard running else { return }
-		browser?.cancel()
-		browse()
-		guard let current = route, !choice.has(current) else { return }
-		// The child unit has to hear about it first.
-		DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-			guard let current = self.route, !self.routes.has(current) else { return }
-			self.disconnect()
-			self.retryAt = Date()
+		if before.has(.direct) != choice.has(.direct) {
+			browser?.cancel()
+			browse()
 		}
+		connect()
 	}
 
 	/// How a route is doing, in words.
 	func state(of route: Route) -> String {
 		if link == .live && self.route == route { return "In use" }
 		if !routes.has(route) { return "Off" }
-		if found.contains(where: { $0.id == target && $0.routes.contains(route) }) {
-			if link == .live { return "Ready" }
-			return failedAttempts > 1 ? "\(childName) is there, but the connection fails. Guest Wi-Fi often blocks it." : "Found, connecting…"
+		let order = routes.routes, trouble = link == .live ? status?.trouble?[route.rawValue] : nil
+		if link == .live, let used = self.route.flatMap(order.firstIndex), let own = order.firstIndex(of: route), own > used {
+			return standby(route, trouble)
 		}
+		let failing = chain.failed(route)
 		switch route {
-		case .wifi:
+		case .wifi, .direct:
+			if finds(route) {
+				return failing ? "\(childName) is there, but the connection fails. Guest Wi-Fi often blocks it." : "Found, connecting…"
+			}
+			if route == .direct { return "Not found. Both units need it on, Wi-Fi switched on and a few rooms between them at most." }
 			if !onNetwork { return "This device isn't on a Wi-Fi." }
-			return link == .live ? "Not found on this Wi-Fi" : "Not found on this Wi-Fi. Both units need the same one, and guest Wi-Fi often blocks this."
-		case .direct:
-			return link == .live ? "Not found" : "Not found. Both units need it on, Wi-Fi switched on and a few rooms between them at most."
+			return "Not found on this Wi-Fi. Both units need the same one, and guest Wi-Fi often blocks this."
+		case .bluetooth:
+			if let problem = bluetoothProblem { return problem }
+			if let trouble = trouble { return "On the child unit: \(trouble)" }
+			if finds(route) { return failing ? "\(childName) is there, but the connection fails." : "Found, connecting…" }
+			return "Not found. Both units need it on and a room or two between them at most."
+		case .internet:
+			if !online { return "This device is offline." }
+			switch chain.reasons[route] {
+			case SocketCarrier.nobodyThere?: return "\(childName) isn't online. Moonwave has to be open there, with internet switched on."
+			case let reason?: return reason
+			case nil: return failing ? "No answer from \(childName)." : "Connecting…"
+			}
 		}
+	}
+
+	/// A better one is in use, so nobody tries this one. Say what's known.
+	private func standby(_ route: Route, _ trouble: String?) -> String {
+		switch route {
+		case .wifi, .direct: return finds(route) ? "Ready" : "Not found right now"
+		case .bluetooth: return bluetoothProblem ?? trouble.map { "On the child unit: \($0)" } ?? "On standby"
+		case .internet: return !online ? "This device is offline." : trouble == nil ? "Ready" : "The child unit can't reach the relay."
+		}
+	}
+
+	private func finds(_ route: Route) -> Bool {
+		route == .bluetooth ? target.map(nearby.contains) ?? false
+			: found.contains { $0.id == target && $0.routes.contains(route) }
 	}
 
 	// MARK: pairing
@@ -361,13 +424,7 @@ final class ParentUnit: ObservableObject {
 		}
 
 		let silentFor = now.timeIntervalSince(lastAudio)
-		if conn != nil && link == .live && silentFor > 4 {
-			disconnect()   // stalled: the socket may look open, but nothing comes through
-		}
-		if conn != nil && lastAudio < connectStarted && now.timeIntervalSince(connectStarted) > 8 {
-			disconnect()   // Bonjour resolution can hang without ever failing
-		}
-		if conn == nil && now >= retryAt { connectIfPossible() }
+		connect()
 		let nowStuck = link != .live && now.timeIntervalSince(offlineSince) > stuckAfter
 		if nowStuck != stuck { stuck = nowStuck }
 
@@ -376,7 +433,7 @@ final class ParentUnit: ObservableObject {
 			if !lostAlarm {
 				lostAlarm = true
 				alarmAcknowledged = false
-				if !demo { playback.setAlarm(true) }
+				if !demo && !away { playback.setAlarm(true) }
 				notify("Connection lost", "No sound from \(childName) for \(Int(lostAfter)) seconds.")
 			}
 			if !alarmAcknowledged && now.timeIntervalSince(lastBuzz) > 3 {
@@ -407,8 +464,7 @@ final class ParentUnit: ObservableObject {
 			DispatchQueue.main.async {
 				guard let self = self else { return }
 				self.found = found
-				self.firstSeen = Dictionary(uniqueKeysWithValues: found.map { ($0.id, self.firstSeen[$0.id] ?? Date()) })
-				if self.conn == nil { self.connectIfPossible() }
+				self.connect()
 			}
 		}
 		browser.stateUpdateHandler = { [weak self, weak browser] state in
@@ -431,81 +487,102 @@ final class ParentUnit: ObservableObject {
 		browser.start(queue: net)
 	}
 
-	private func connectIfPossible() {
-		guard running, conn == nil else { return }
-		// A key that doesn't match fails the TLS handshake, but the connection keeps retrying
-		// instead of reporting it, so don't try.
+	/// Every second and whenever something changed. `chain` decides what to do.
+	private func connect() {
+		guard running else { return }
+		Relay.look(routes.on.contains(Route.internet.rawValue)) { [weak self] in
+			self?.objectWillChange.send()
+			self?.connect()
+		}
+		if routes.has(.internet) && !UserDefaults.standard.bool(forKey: "parent.internetTold") {
+			UserDefaults.standard.set(true, forKey: "parent.internetTold")
+			announceInternet = !demo
+		}
+		// A key that doesn't match can't connect, so don't try.
 		let here = found.filter { child in pairings.contains { $0.id == child.id && $0.check == child.check } }
 		// Stick with the child unit from last time. Only when it hasn't shown up a few
 		// seconds after launch, fall back to another paired one that is around.
-		if target == nil || (!here.isEmpty && !here.contains { $0.id == target } && !everLive
+		let around = here.map(\.id) + pairings.map(\.id).filter(nearby.contains)
+		if target == nil || (!around.isEmpty && !around.contains(target!) && !everLive && !chain.isTrying
 		                     && Date().timeIntervalSince(startedAt) > 5) {
-			target = here.first?.id
-		}
-		guard let child = here.first(where: { $0.id == target }), let key = current?.key else { return }
-		let ways = routes.routes.filter(child.routes.contains)
-		// The direct route is often found first. Give the better one a moment to show up.
-		if ways == [.direct], routes.has(.wifi), Date().timeIntervalSince(firstSeen[child.id] ?? Date()) < 2 { return }
-		// A Wi-Fi can show the child unit and still block the connection, so take turns.
-		guard !ways.isEmpty else { return }
-		let way = ways[failedAttempts % ways.count]
-
-		let parameters = Wire.parameters(key: key)
-		if way == .direct {
-			parameters.includePeerToPeer = true
-			// Otherwise the system takes the Wi-Fi whenever it can.
-			parameters.requiredInterface = child.interfaces.first { Route($0) == .direct }
-		}
-		let conn = NWConnection(to: child.endpoint, using: parameters)
-		self.conn = conn
-		route = way
-		if link != .lost { link = .connecting }
-		retryAt = Date().addingTimeInterval(3)
-		connectStarted = Date()
-
-		conn.stateUpdateHandler = { [weak self] state in
-			DispatchQueue.main.async {
-				guard let self = self, self.conn === conn else { return }
-				switch state {
-				case .ready: self.sendCommand()
-				case .waiting, .failed: self.disconnect()
-				default: break
-				}
+			let next = around.first ?? (target == nil && pairings.count == 1 ? pairings[0].id : target)
+			if next != target {
+				target = next
+				chain.reset()
 			}
 		}
-		Wire.receive(on: conn, frame: { [weak self] kind, body in
-			DispatchQueue.main.async {
-				guard let self = self, self.conn === conn else { return }
-				self.handle(kind, body)
-			}
-		}, closed: { [weak self] in
-			DispatchQueue.main.async {
-				guard let self = self, self.conn === conn else { return }
-				self.disconnect()
-			}
-		})
-		conn.start(queue: net)
+		chain.order = current == nil ? [] : routes.routes
+		// Looking costs battery, so only while nothing better is in use.
+		let better = chain.route.map { chain.order.prefix(while: { $0 != .bluetooth }).contains($0) } ?? false
+		bluetooth.run(routes.has(.bluetooth) && current != nil && !better && chain.route != .bluetooth,
+		              keys: Dictionary(pairings.map { ($0.id, $0.key) }, uniquingKeysWith: { $1 }))
+		chain.tick()
+		if link != .live && link != .lost {
+			let now = chain.isTrying ? Link.connecting : .searching
+			if link != now { link = now }
+		}
 	}
 
-	private func disconnect() {
-		stopTalking()
-		if link == .live { offlineSince = Date() }
-		if conn != nil && lastAudio < connectStarted { failedAttempts += 1 }
-		conn?.cancel()
-		conn = nil
-		route = nil
+	private func canTry(_ route: Route) -> Bool {
+		guard let code = current else { return false }
+		switch route {
+		case .wifi, .direct:
+			return found.contains { $0.id == code.id && $0.check == code.check && $0.routes.contains(route) }
+		case .bluetooth: return nearby.contains(code.id)
+		case .internet: return online && Relay.room(code.key, .parent) != nil
+		}
+	}
+
+	private func open(_ route: Route) -> Pipe? {
+		guard let code = current else { return nil }
+		switch route {
+		case .wifi, .direct:
+			guard let child = found.first(where: { $0.id == code.id }) else { return nil }
+			let parameters = Wire.parameters(key: code.key)
+			if route == .direct {
+				parameters.includePeerToPeer = true
+				// Otherwise the system takes the Wi-Fi whenever it can.
+				parameters.requiredInterface = child.interfaces.first { Route($0) == .direct }
+			}
+			return NetworkPipe(NWConnection(to: child.endpoint, using: parameters), route: route, queue: net)
+		case .bluetooth:
+			return SealedPipe(bluetooth.call(code.id), side: .parent, key: code.key, route: route, queue: net)
+		case .internet:
+			return Relay.room(code.key, .parent).map {
+				SealedPipe(SocketCarrier($0), side: .parent, key: code.key, route: route, queue: net)
+			}
+		}
+	}
+
+	/// The chain moved to another connection, or lost the last one.
+	private func switched(to pipe: Pipe?) {
+		route = pipe?.route
 		frame = nil
-		askedVolume = nil
-		volumeStuck = false
-		if link == .live || link == .connecting { link = everLive ? .lost : .searching }
-		retryAt = Date().addingTimeInterval(2)
+		guard let pipe = pipe else {
+			stopTalking()
+			offlineSince = Date()
+			askedVolume = nil
+			volumeStuck = false
+			if link == .live { link = everLive ? .lost : .searching }
+			return
+		}
+		lastRoute = pipe.route
+		decoder = Voice.Decoder()
+		// The internet delivers less evenly.
+		playback.cushion = pipe.route == .internet ? 0.5 : pipe.route == .bluetooth ? 0.3 : 0.2
+		playback.maxDelay = pipe.route == .internet ? 2 : 1
+		sendCommand()
 	}
 
 	private func sendCommand(volume: Float? = nil) {
-		guard let conn = conn,
-		      let body = try? JSONEncoder().encode(ParentCommand(wantsVideo: wantsVideo && foreground,
-		                                                       volume: volume, routes: routes)) else { return }
-		conn.send(content: Wire.frame(.command, body), completion: .idempotent)
+		if let pipe = chain.pipe { sendCommand(on: pipe, volume: volume) }
+	}
+
+	private func sendCommand(on pipe: Pipe, volume: Float? = nil, trying: Bool = false) {
+		let video = wantsVideo && foreground && !trying && pipe.route?.isFast != false
+		guard let body = try? JSONEncoder().encode(ParentCommand(wantsVideo: video, volume: volume, routes: routes,
+		                                                         trying: trying ? true : nil)) else { return }
+		pipe.send(.command, body)
 	}
 
 	// MARK: incoming
@@ -513,6 +590,7 @@ final class ParentUnit: ObservableObject {
 	private func handle(_ kind: Wire.Kind, _ body: Data) {
 		switch kind {
 		case .audio: audio(PCM.samples(body))
+		case .audioOpus: audio(decoder.decode(body))
 		case .video:
 			if foreground && wantsVideo { frame = UIImage(data: body) }
 		case .status:
@@ -525,7 +603,7 @@ final class ParentUnit: ObservableObject {
 					savePairings()
 				}
 			}
-		case .command, .talk: break
+		case .command, .talk, .talkOpus: break
 		}
 	}
 
@@ -535,7 +613,6 @@ final class ParentUnit: ObservableObject {
 		if link != .live {
 			link = .live
 			everLive = true
-			failedAttempts = 0
 			stuck = false
 			#if DEBUG
 			runTalkTestIfAsked()

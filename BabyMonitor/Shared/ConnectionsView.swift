@@ -42,6 +42,7 @@ struct ConnectionsView: View {
 	let state: (Route) -> String
 	let inUse: (Route) -> Bool
 	let set: (Route, Bool) -> Void
+	let move: ([Route]) -> Void
 	@Environment(\.dismiss) private var dismiss
 
 	#if DEBUG
@@ -52,30 +53,42 @@ struct ConnectionsView: View {
 	#endif
 
 	var body: some View {
-		ScrollView {
-			VStack(alignment: .leading, spacing: 20) {
-				Text("Connections").font(.title2.bold())
-				Text("Moonwave uses the first one that works.").foregroundColor(.secondary)
-				ForEach(Route.allCases, id: \.self) { route in
+		List {
+			Section {
+				ForEach(choice.all, id: \.self) { route in
 					VStack(alignment: .leading, spacing: 8) {
 						RouteRow(route: route, state: state(route), inUse: inUse(route), choice: choice, set: set)
 						Text(route.detail).font(.footnote).foregroundColor(.secondary)
 					}
-					.padding()
-					.background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
+					.padding(.vertical, 6)
 				}
-				Label(connected ? "The \(other) gets the same settings." :
-					"Not connected right now, so make the same change on the \(other).",
-				      systemImage: connected ? "checkmark.circle" : "exclamationmark.circle")
-					.font(.callout)
-					.foregroundColor(connected ? .secondary : .orange)
-				Button("Done") { dismiss() }
-					.buttonStyle(.borderedProminent)
-					.frame(maxWidth: .infinity)
+				.onMove { from, to in
+					var order = choice.all
+					order.move(fromOffsets: from, toOffset: to)
+					if order != choice.all { move(order) }
+				}
+			} header: {
+				VStack(alignment: .leading, spacing: 8) {
+					Text("Connections").font(.title2.bold()).foregroundColor(.primary)
+					Text("Moonwave tries them from top to bottom and uses the first one that works. Drag to change the order.")
+						.font(.callout).foregroundColor(.secondary)
+				}
+				.textCase(nil)
+				.padding(.vertical, 12)
+			} footer: {
+				VStack(alignment: .leading, spacing: 20) {
+					Label(connected ? "The \(other) gets the same settings." :
+						"Not connected right now, so make the same change on the \(other).",
+					      systemImage: connected ? "checkmark.circle" : "exclamationmark.circle")
+						.font(.callout)
+						.foregroundColor(connected ? .secondary : .orange)
+					Button("Done") { dismiss() }
+						.buttonStyle(.borderedProminent)
+						.frame(maxWidth: .infinity)
+				}
+				.padding(.vertical, 12)
 			}
-			.padding(24)
-			.frame(maxWidth: 560)
-			.frame(maxWidth: .infinity)
 		}
+		.environment(\.editMode, .constant(.active))   // shows the handles; the switches keep working
 	}
 }

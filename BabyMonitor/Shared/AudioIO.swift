@@ -41,9 +41,9 @@ final class AudioIO {
 	private var lastPlay = Date.distantPast
 
 	/// Wi-Fi delivers in bursts. After running dry, wait this long before playing again.
-	private let cushion = 0.2
+	var cushion = 0.2
 	/// More than this queued means we fell behind; drop audio to get back to live.
-	private let maxDelay = 1.0
+	var maxDelay = 1.0
 
 	/// `duckOthersWhenCapturing`: turn other apps' audio (music) down while capturing, for talk-back.
 	init(capture: Bool, duckOthersWhenCapturing: Bool = false) {

@@ -1,9 +1,10 @@
 import Foundation
 import Network
 
-/// What the two units say to each other over one TLS connection.
+/// What the two units say to each other.
 ///
-/// Every frame is `type (1 byte) | length (4 bytes, big endian) | payload`.
+/// Over TLS, every frame is `type (1 byte) | length (4 bytes, big endian) | payload`. The other routes carry
+/// type and payload in a sealed message, see `SealedPipe`.
 /// The child streams audio without pause, even silence, so the parent can treat
 /// "no audio for a few seconds" as a dead link.
 enum Wire {
@@ -12,11 +13,14 @@ enum Wire {
 	static let maxFrame = 4_000_000
 
 	enum Kind: UInt8 {
+		// 0 is taken, see `SealedPipe`.
 		case audio = 1    // child -> parent: mono Int16 PCM at `sampleRate`, native byte order
 		case video = 2    // child -> parent: one JPEG
 		case status = 3   // child -> parent: JSON `ChildStatus`
 		case command = 4  // parent -> child: JSON `ParentCommand`
 		case talk = 5     // parent -> child: the parent's voice, same format as `audio`
+		case audioOpus = 6   // the same two for the slow routes, see `Voice`
+		case talkOpus = 7
 	}
 
 	static func frame(_ kind: Kind, _ payload: Data) -> Data {
@@ -87,12 +91,14 @@ struct ChildStatus: Codable {
 	var videoError: String?
 	var volume: Float?      // 0...1, the child unit's own volume; versions up to 1.0.1 don't send it
 	var routes: RouteChoice?   // versions up to 1.1 don't send it
+	var trouble: [String: String]?   // routes that don't work on the child unit right now, and why
 }
 
 struct ParentCommand: Codable {
 	var wantsVideo: Bool
 	var volume: Float?      // 0...1, only when the parent changes the child unit's volume
 	var routes: RouteChoice?
+	var trying: Bool?       // this connection is only being tried, another one is in use
 }
 
 enum PCM {

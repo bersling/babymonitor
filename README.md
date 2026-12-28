@@ -47,7 +47,12 @@ Connections (tap the status line on either unit):
 - **Wi-Fi**, on by default: both units on the same network. A phone's hotspot counts too.
 - **Direct Wi-Fi**, off by default: from device to device without a router, like AirDrop. For networks that keep
   devices apart, like many guest Wi-Fis. Reaches a few rooms, uses more battery and can slow down the normal Wi-Fi.
-- The status line says which one is in use. Wi-Fi goes first when both work.
+- **Bluetooth**, off by default: from device to device, even with Wi-Fi off. Reaches a room or two. Sound only.
+- **Internet**, on by default: from anywhere, end-to-end encrypted through a relay (`relay/`), up to 15 MB an hour.
+  Sound only. It isn't shown while `relay.json` names no relay.
+- Moonwave tries them from top to bottom and uses the first one that works. Drag to change the order.
+- When a better one works again, it switches over without a gap.
+- The status line says which one is in use.
 - When the parent unit finds nothing for 15 s, it shows what it tried, why it didn't work, and the switches.
 - Both units need the same switches. The pairing code carries them, and while connected each unit passes changes on.
 
@@ -124,17 +129,30 @@ volume itself. On a Mac `outputVolume` always says 100 %, so there the volume is
 `volume` is optional in both messages, so units on 1.0.1 and later versions still work together, only
 without the slider.
 
-Routes (`Shared/Routes.swift`): direct Wi-Fi is Network.framework's peer-to-peer Wi-Fi (`includePeerToPeer` on
-the listener, the browser and the connection). It has its own interface, `awdl0`. The browser says over which
-interfaces it found the child unit, and the parent unit pins a direct connection to `awdl0`, because the system would
-take the Wi-Fi whenever it can. If only the direct route shows up, it waits 2 s for the Wi-Fi. If a
-connection fails, it takes turns, since some networks show the child unit and still block the connection. The switches
-are a `RouteChoice` with the time of the last change, and the latest one wins. The parent unit leaves a route that
-was turned off. The child unit never cuts a connection because of its route.
+Picking a route (`Parent/Chain.swift`): the parent unit tries the routes in the chosen order. Each gets a head start of
+1.5 s before the next one is tried as well, and the first one that delivers sound is used. While a lower one is in use,
+the better ones are tried again next to it, and the old connection goes only once the new one delivers sound. A route
+that fails, or doesn't last a minute, is tried less and less often, or the edge of the Wi-Fi would make it jump back and
+forth. Everything goes through one interface (`Pipe`), so the units don't care what they're connected over.
+
+- **Wi-Fi** and **direct Wi-Fi**: Bonjour and TLS. Direct Wi-Fi is Network.framework's peer-to-peer Wi-Fi
+  (`includePeerToPeer`). It has its own interface, `awdl0`, and the parent unit pins a direct connection to it, because
+  the system would take the Wi-Fi whenever it can.
+- **Bluetooth** (`Shared/Bluetooth.swift`): the child unit offers an L2CAP channel. Its number is in a characteristic,
+  with a proof that only a unit with the pairing key can recognise, so the signal can't be used to follow anybody.
+- **Internet** (`Shared/Relay.swift`): both units connect out to the relay and meet in a room named after a hash of the
+  pairing key. The child unit always has one quiet connection waiting there.
+- Bluetooth and internet are encrypted in the app (`SealedPipe`): fresh Curve25519 keys for every connection,
+  authenticated with the pairing key, then ChaChaPoly with a counter. The sound is Opus at about 21 kbit/s
+  (`Shared/Voice.swift`), and each side reports what arrived, so a slow network never builds up delay.
+
+The switches and the order are a `RouteChoice` with the time of the last change, and the latest one wins. The child unit
+never cuts a connection because of its route. The parent unit moves away from a route that was turned off. On mobile
+data a lost connection raises a message after 60 s instead of the siren after 10.
 
 Pairing (`Shared/Pairing.swift`): on first launch the child unit makes a random id and a random 256-bit
 key and keeps them in the keychain. Its QR code is `moonwave://pair?id=…&k=<key, base64url>&n=<name>`,
-plus `&c=<routes>&t=<time>` once someone changed the connections.
+plus `&c=wifi,-direct,…&t=<time>` once someone changed the connections (in order, a minus for off).
 The parent unit stores the codes it scanned in its keychain. Every connection is TLS 1.2 with that key
 as pre-shared key (`TLS_PSK_WITH_AES_128_GCM_SHA256`, Network.framework), so both sides prove they
 have the key, nobody without it can connect, and the stream is encrypted. A Mac build signed only to
@@ -155,7 +173,12 @@ BabyMonitor/
   Shared/AudioIO.swift         the audio engine: mic chunks, playback with jitter cushion, siren
   Shared/FeedbackGuard.swift   keeps two units in one room from howling
   Shared/Pairing.swift         pairing code, QR image, key check value, keychain
-  Shared/Routes.swift          Wi-Fi and direct Wi-Fi: which are on, which one a connection uses
+  Shared/Routes.swift          the four routes, which are on and in which order
+  Shared/Pipe.swift            one connection, whatever it runs over, and the encryption for Bluetooth and internet
+  Shared/Bluetooth.swift       the Bluetooth route
+  Shared/Relay.swift           the internet route
+  Shared/Voice.swift           compressed sound for the slow routes
+  Parent/Chain.swift           picks the connection
   Shared/ConnectionsView.swift the connection screen of both units
   Child/                       ChildUnit (server), CameraCapture, SystemVolume, ChildView, pairing sheet
   Parent/                      ParentUnit (client, alarms, talk), ParentView, QRScanner
@@ -236,7 +259,9 @@ child unit starts with a pretend volume that can be changed. Add `SIMCTL_CHILD_B
 one that ignores the parent. `SIMCTL_CHILD_BABYPHONE_VOLUME_TEST=0.6` on the parent unit sets the child
 unit's volume 15 s after connecting. Whether the real volume follows only shows on a real device.
 
-Connections: `SIMCTL_CHILD_BABYPHONE_ROUTES=wifi,direct` starts either unit with these switched on,
+Connections: `tests/connections/run.sh` tests on this Mac which route is picked, the encryption, the compressed sound
+and the pairing code. In simulators, `SIMCTL_CHILD_BABYPHONE_ROUTES=internet,wifi,-direct` starts either unit with this
+order and these switched on, `SIMCTL_CHILD_BABYPHONE_RELAY=ws://127.0.0.1:8090` uses a relay on this Mac,
 `SIMCTL_CHILD_BABYPHONE_SHEET=1` opens the connection screen, and `SIMCTL_CHILD_BABYPHONE_ROUTE_OFF_TEST=wifi` on the
 parent unit turns that route off 10 s after connecting. Two simulators on one Mac find each other over direct Wi-Fi but can't
 connect: they share the Mac's address, so the system uses the loopback interface. `ParentUnit` in a command-line

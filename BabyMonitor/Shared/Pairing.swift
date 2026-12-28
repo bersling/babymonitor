@@ -30,7 +30,7 @@ struct PairingCode: Codable, Equatable {
 		self.key = key
 	}
 
-	/// `moonwave://pair?id=…&k=…&n=…`, and `&c=wifi,direct&t=<when>` once someone changed the connections
+	/// `moonwave://pair?id=…&k=…&n=…`, and `&c=wifi,-direct,…&t=<when>` once someone changed the connections
 	var text: String {
 		var url = URLComponents()
 		url.scheme = "moonwave"
@@ -44,7 +44,7 @@ struct PairingCode: Codable, Equatable {
 		]
 		if let routes = routes, routes.changed > 0 {
 			url.percentEncodedQueryItems? += [
-				URLQueryItem(name: "c", value: escape(routes.on.sorted().joined(separator: ","))),
+				URLQueryItem(name: "c", value: escape(routes.text)),
 				URLQueryItem(name: "t", value: String(routes.changed)),
 			]
 		}
@@ -60,7 +60,7 @@ struct PairingCode: Codable, Equatable {
 		      let key = items["k"].flatMap(Data.init(base64URL:)), key.count == 32 else { return nil }
 		self.init(id: id, name: items["n"].flatMap { $0.isEmpty ? nil : $0 } ?? "Child unit", key: key)
 		if let on = items["c"], let changed = items["t"].flatMap(Int.init) {
-			routes = RouteChoice(on: Set(on.components(separatedBy: ",")), changed: changed)
+			routes = RouteChoice(text: on, changed: changed)
 		}
 	}
 
